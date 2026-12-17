@@ -13,13 +13,21 @@ function view(v) {
   document.body.classList.toggle('v-asm', v === 'asm');
   $('tab-docs').setAttribute('aria-selected', v !== 'asm');
   $('tab-asm').setAttribute('aria-selected', v === 'asm');
-  if (v === 'asm') { getLibs(); if (location.hash !== '#letter') history.replaceState(null, '', '#letter'); }
-  else if (location.hash === '#letter') history.replaceState(null, '', location.pathname + location.search);
+  if (v === 'asm') { getLibs(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); }
+  else if (location.hash !== '#find') history.replaceState(null, '', '#find');
 }
-$('tab-docs').addEventListener('click', () => view('docs'));
-$('tab-asm').addEventListener('click', () => view('asm'));
-addEventListener('hashchange', () => view(location.hash === '#letter' ? 'asm' : 'docs'));
-if (location.hash === '#letter') view('asm');
+$('tab-docs').addEventListener('click', () => { view('docs'); scrollTo(0, 0); });
+$('tab-asm').addEventListener('click', () => { view('asm'); scrollTo(0, 0); });
+$('brand').addEventListener('click', e => { e.preventDefault(); view('asm'); scrollTo(0, 0); });
+// home shortcut: tap to pick a file, or drop one on it
+const qd = $('qdrop');
+qd.addEventListener('click', () => { view('asm'); $('lf').click(); });
+['dragenter', 'dragover'].forEach(t => qd.addEventListener(t, e => { e.preventDefault(); qd.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => qd.addEventListener(t, e => { e.preventDefault(); qd.classList.remove('over'); }));
+qd.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) readLetter(f); });
+addEventListener('hashchange', () => view(location.hash === '#find' ? 'docs' : 'asm'));
+view(location.hash === '#find' ? 'docs' : 'asm');
+$('h-find').addEventListener('click', () => { view('docs'); scrollTo(0, 0); $('q').focus(); });
 
 /* ---------- libraries (own files, loaded on first use) ---------- */
 function script(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
@@ -39,7 +47,7 @@ const drop = $('drop');
 drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) readLetter(f); });
 $('lf').addEventListener('change', e => { const f = e.target.files[0]; if (f) readLetter(f); e.target.value = ''; });
 // a letter dropped anywhere on the page while in this view
-addEventListener('dragover', e => { if (document.body.classList.contains('v-asm')) e.preventDefault(); });
+addEventListener('dragover', e => { if (document.body.classList.contains('v-asm') || e.target.closest?.('#qdrop')) e.preventDefault(); });
 addEventListener('drop', e => { if (document.body.classList.contains('v-asm') && !drop.contains(e.target)) { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f) readLetter(f); } });
 
 async function pdfText(bytes) {
@@ -53,6 +61,7 @@ async function pdfText(bytes) {
   return pages;
 }
 async function readLetter(file) {
+  view('asm');
   const m = $('lmsg'); m.className = 'msg'; m.textContent = 'Reading ' + file.name + '…';
   try {
     await getLibs();
@@ -76,7 +85,7 @@ async function readLetter(file) {
     S.sel = L.options.length > 1 && L.options.every(o => /^option/i.test(o.title)) ? [0] : L.options.map((_, i) => i);
     $('dropt').textContent = file.name;
     $('drops').textContent = 'Tap to read a different letter or spec.';
-    $('rev-h').textContent = fromSpec ? '1. Check the roof assembly from the spec' : '1. Check what the letter says';
+    $('rev-h').textContent = fromSpec ? 'Check the roof assembly from the spec' : 'Check what the letter says';
     $('o-asm-l').hidden = !fromSpec;
     if (fromSpec) { $('o-asm').checked = true; $('o-spec').checked = false; $('o-sub').checked = false; } else { $('o-asm').checked = false; restoreOut(); }
     outUI();
@@ -213,6 +222,15 @@ try { setCover(localStorage.getItem('cd_asm_cover') || ''); } catch (e) { }
 const SET = load('cd_asm_set', {});
 const setIds = { 'r-name': 'name', 'r-co': 'co', 'r-ph': 'ph', 'r-em': 'em', 'b-by': 'by' };
 for (const [id, k] of Object.entries(setIds)) { if (SET[k]) $(id).value = SET[k]; $(id).addEventListener('input', () => { SET[k] = $(id).value; save('cd_asm_set', SET); }); }
+// contact card folds to one line once it is filled in
+function repUI(fold) {
+  const v = ['r-name', 'r-ph', 'r-em'].map(i => $(i).value.trim()), co = $('r-co').value.trim();
+  const ok = v.every(Boolean);
+  $('r-sumt').textContent = [v[0] + (co ? ', ' + co : ''), v[1], v[2]].join(' · ');
+  if (fold !== undefined) $('c-rep').classList.toggle('done', ok && fold);
+}
+repUI(true);
+$('r-edit').addEventListener('click', () => { $('c-rep').classList.remove('done'); $('r-name').focus(); });
 const outSel = () => ({ asm: $('o-asm').checked && !$('o-asm-l').hidden, spec: $('o-spec').checked, sub: $('o-sub').checked });
 function outUI() {
   const o = outSel();
