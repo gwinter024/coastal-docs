@@ -66,8 +66,9 @@ function projectInfo(lines, fileName) {
   if (titles.length) { project = titles[0]; area = titles[1] || ''; }
   else if (pre.length) { project = pre[0]; area = pre[1] || ''; }
   else {
-    const head = lines.slice(0, 25).map(l => l.t);
-    const cand = head.filter(t => t.length < 70 && /[A-Z]/.test(t) && t === t.toUpperCase() && !/^GENERAL$|SINGLE-PLY|ROOFING$|SCOPING|PROJECT NO|REVISION|^ROOF REPLACEMENT$|PREPARED|APPROVED|^SECTION|^(JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER)\b|^PART\b/.test(t));
+    const p1i = lines.findIndex(l => /^PART\s*1/i.test(l.t));
+    const head = lines.slice(0, p1i >= 0 ? Math.min(25, p1i) : 25).map(l => l.t);
+    const cand = head.filter(t => t.length < 70 && /[A-Z]/.test(t) && t === t.toUpperCase() && !/^GENERAL$|SINGLE-PLY|ROOFING$|SCOPING|PROJECT NO|REVISION|^ROOF REPLACEMENT$|PREPARED|APPROVED|^SECTION|^(JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER)\b|^PART\s*\d|^PART\b/.test(t));
     const loc = cand.findIndex(t => /,\s*(NEW YORK|NY|NJ|NEW JERSEY|CT|CONNECTICUT|PA|[A-Z]{2})$/.test(t));
     if (loc >= 0) { location = cand[loc]; project = cand.slice(0, loc).filter(t => !/ROOF/.test(t) || cand.slice(0, loc).length === 1).join(' ') || cand[0] || ''; }
     else project = cand[0] || '';
@@ -75,7 +76,7 @@ function projectInfo(lines, fileName) {
     if (project === project.toUpperCase()) project = tc(project);
     if (location === location.toUpperCase()) location = tc(location);
   }
-  if (!project && fileName) project = fileName.replace(/\.(docx|pdf)$/i, '').replace(/[_]+/g, ' ');
+  if (!project && fileName && !/spec|section|^roof|^\d/i.test(fileName.replace(/^[0-9a-f]{8}-/, ''))) project = fileName.replace(/^[0-9a-f]{8}-/, '').replace(/\.(docx|pdf)$/i, '').replace(/[_]+/g, ' ');
   return { project: clean(project), location: clean(location), area: clean(area) };
 }
 
@@ -114,7 +115,121 @@ function layerValue(l) {
   return cap(type + (att ? ' ' + att : '')) + '.';
 }
 
+
+/* ---------- generic (performance / multi-manufacturer) specs ---------- */
+// Architect specs often describe layers by type ("Polyisocyanurate Board Insulation", "Self-Adhering-Sheet
+// Vapor Retarder") under article headings instead of naming Carlisle products. Read those articles and the
+// Part 3 installation clauses, and suggest the Carlisle product for each layer.
+const isHead = t => { const h = t.replace(/^(\d+(\.\d+)*|[A-Z]\.)\s*/, ''); return h.length < 60 && h.length > 3 && h === h.toUpperCase() && /[A-Z]{4}/.test(h) && !/[.;:]$/.test(h); };
+function article(lines, re) {
+  const i = lines.findIndex(l => isHead(l.t) && re.test(l.t));
+  if (i < 0) return [];
+  const out = [];
+  for (let j = i + 1; j < lines.length && !isHead(lines[j].t); j++) out.push(lines[j].t);
+  return out;
+}
+function isGeneric(text) { return /Versico|Firestone|Holcim|Johns ?Manville|\bGAF\b|Atlas Roofing|Hunter Panels|Basis-of-Design|comparable product by one of|approved equal/i.test(text); }
+function genericSpec(lines, text) {
+  const T = s => s.join(' ');
+  const g = { layers: [], notes: [] };
+  const fix = s => clean(noMark(s)).replace(/\bl(nsul)/g, 'I$1');
+  // membrane
+  const memA = T(article(lines, /EPDM|TPO|PVC|KEE|MEMBRANE ROOFING|SHEET ROOFING/i));
+  const fam = /EPDM/i.test(memA + text.slice(0, 1500)) ? 'EPDM' : /TPO/i.test(memA) ? 'TPO' : /PVC|KEE/i.test(memA) ? 'PVC' : '';
+  const fleece = /fleece[- ]?back/i.test(memA);
+  const total = (/Total Membrane Thickness\s*:\s*(\d{2,3})\s*mil/i.exec(memA) || [])[1];
+  const base = (/Membrane thickness\s*:\s*(\d{2,3})\s*mil/i.exec(memA) || /(\d{2,3})[- ]?mils?\b(?! thick\)?,? fleece)/i.exec(memA) || [])[1];
+  const color = (/(?:Exposed Face )?Color\s*:\s*([A-Za-z]+)/i.exec(memA) || [])[1] || '';
+  const wide = /ten[- ]f(oo|ee)t wide|10['’]?\s*(?:-?\s*foot|ft)?\s*wide/i.test(memA) ? "10' wide" : '';
+  const fast = /flexible FAST|splatter|low-rise[^.]{0,40}urethane[^.]{0,40}(fabric|fleece)/i.test(text);
+  const splat = /splatter/i.test(text);
+  const mf = /mechanically fasten(ed)? (the )?(membrane|roofing)/i.test(T(article(lines, /MECHANICALLY FASTENED MEMBRANE/i))) || /MECHANICALLY FASTENED MEMBRANE ROOFING INSTALLATION/i.test(text);
+  if (fam) {
+    const white = /^white$/i.test(color);
+    const nm = fam === 'EPDM' ? (fleece ? (white ? 'White ' : '') + 'FleeceBACK EPDM Membrane with FAT' : (white ? 'Sure-White' : 'Sure-Seal') + ' EPDM')
+      : fam === 'TPO' ? (fleece ? 'FleeceBACK ' : '') + 'Sure-Weld TPO' : (fleece ? 'FleeceBACK ' : '') + 'Sure-Flex PVC';
+    const mil = fleece && total ? total : base;
+    let v = `${mil ? mil + ' mil ' : ''}${nm}${/Membrane/.test(nm) ? '' : ' membrane'}`;
+    if (!fleece && color && !/white/i.test(color) && fam !== 'EPDM') v += ' (' + color.toLowerCase() + ')';
+    if (mf) v += ' mechanically fastened';
+    else if (fast || fleece) v += splat ? ' adhered with Flexible FAST splatter method' : ' adhered with Flexible FAST Adhesive';
+    else if (/bonding adhesive/i.test(text)) v += ' fully adhered with bonding adhesive';
+    g.mem = cap(v) + '.';
+    if (!mil) g.notes.push('Membrane thickness not found in the spec.');
+  }
+  // part 3 attachment clauses
+  const p3 = S => S.filter(Boolean).join(' ');
+  const insInst = T(article(lines, /INSULATION INSTALLATION/i));
+  const firstMf = /first layer[^.]{0,80}mechanical fasteners|mechanically fasten(ed)? (the )?(first|base|bottom) layer/i.test(insInst);
+  const firstAdh = /first layer[^.]{0,80}adhesive/i.test(insInst) && !firstMf;
+  const nextAdh = /subsequent layer[^.]{0,80}(adhesive)/i.test(insInst);
+  const nextFull = /subsequent layer[^.]{0,80}full-spread/i.test(insInst) && !/subsequent layer[^.]{0,80}bead/i.test(insInst);
+  const nextBead = /subsequent layer[^.]{0,80}bead/i.test(insInst) && !/subsequent layer[^.]{0,80}full-spread/i.test(insInst);
+  const coverFast = /fasten cover boards/i.test(insInst);
+  const coverAdh = /(set|adhere)[^.]{0,30}cover boards?[^.]{0,40}adhesive/i.test(insInst);
+  const adhPhrase = splat ? 'adhered with Flexible FAST rig splatter method' : 'adhered with Flexible FAST Adhesive' + (nextFull ? ' (full spread)' : nextBead ? ' (bead applied)' : '');
+  // substrate / thermal barrier board on the deck
+  const sub = fix(T(article(lines, /SUBSTRATE BOARD|THERMAL BARRIER/i)));
+  if (sub) {
+    const th = thkOf(sub);
+    const basis = /Securock/i.test(sub) ? 'USG Securock' : /DensDeck/i.test(sub) ? 'DensDeck Prime' : '';
+    const subInst = T(article(lines, /SUBSTRATE BOARD INSTALLATION/i));
+    g.layers.push({ pos: 0, label: 'Substrate Board', value: `${th ? th + '" ' : ''}DEXcell FA VSH Glass Mat Roof Board${basis ? ' (spec basis: ' + basis + ')' : ''}${/fasten/i.test(subInst) || /fasteners/i.test(sub) ? ' mechanically fastened to the deck' : ''}.` });
+  }
+  // vapor retarder
+  const vr = fix(T(article(lines, /VAPOR RETARDER|VAPOR BARRIER|AIR BARRIER/i).length ? article(lines, /^(\d+(\.\d+)*\s*)?(VAPOR RETARDER|VAPOR BARRIER|AIR\/VAPOR BARRIER)$/i) : []));
+  if (vr) {
+    const self = /self-adher/i.test(vr);
+    const mil = (/(\d{2})-mil/i.exec(vr) || [])[1];
+    g.vb = self ? `VapAir Seal MD self-adhered to the ${sub ? 'substrate board' : 'roof deck'}` : /polyethylene|loose/i.test(vr) ? 'Polyethylene vapor retarder, loose laid with sealed laps' : 'Vapor barrier as specified';
+    g.vb += '.';
+    g.layers.push({ pos: 0.5, label: 'Vapor Barrier', value: g.vb });
+  }
+  // insulation
+  const ins = fix(T(article(lines, /^(\d+(\.\d+)*\s*)?(ROOF )?INSULATION$/i)));
+  if (ins) {
+    const iso = /polyiso/i.test(ins);
+    const psi = (/(\d{2})\s*psi/i.exec(ins) || [])[1];
+    const nm = (psi ? psi + '-PSI ' : '') + (iso ? 'InsulBase Polyiso insulation' : 'insulation');
+    const th = (/(?:total|overall)?[^.]{0,30}R-?value[^.]{0,30}?(\d{2}(?:\.\d)?)/i.exec(text) || [])[1];
+    const two = /two or more layers|multiple layers|second layer|subsequent layer/i.test(insInst + ins);
+    g.layers.push({ pos: 1, label: 'Insulation', value: `${nm}${firstMf ? ' mechanically fastened with Carlisle InsulFast fasteners and 3" insulation plates' : firstAdh ? ' ' + adhPhrase : ''}.` });
+    if (two) g.layers.push({ pos: 2, label: 'Insulation', value: `${nm}${nextAdh ? ' ' + adhPhrase : ''}.` });
+    if (/tapered/i.test(ins)) { const sl = (/(\d\/\d+)\s*inch(?:es)?\s*per\s*12\s*inches|(\d\/\d+)\s*["”]?\s*per\s*(?:foot|ft)/i.exec(ins) || []); g.layers.push({ pos: 3, label: 'Tapered Insulation', value: `Tapered InsulBase Polyisocyanurate insulation${sl[1] || sl[2] ? ' (' + (sl[1] || sl[2]) + '" per foot minimum slope)' : ''}${nextAdh ? ' ' + adhPhrase : ''}.` }); }
+    if (th) g.rval = th;
+    else g.notes.push('Insulation thickness or R-value not given in the spec; check the drawings.');
+  }
+  // cover board (often under "Insulation Accessories")
+  const acc = fix(T(article(lines, /INSULATION ACCESSORIES|COVER BOARD/i)));
+  const cm = /Cover Board\s*:([^]*?)(?=Protection Mat|Walkway|$)/i.exec(acc);
+  if (cm) {
+    const c = cm[1]; const th = thkOf(c);
+    const hd = /\bHD\b|high[- ]density/i.test(c) && !/gypsum/i.test(c);
+    const basis = /Securock/i.test(c) ? 'USG Securock' : /DensDeck/i.test(c) ? 'DensDeck Prime' : '';
+    const att = coverAdh || (fleece && (fast || splat)) ? ' ' + adhPhrase : coverFast ? ' attached per FM RoofNav for the specified wind rating' : '';
+    g.layers.push({ pos: 4, label: 'Cover Board', value: `${th ? th + '" ' : ''}${hd ? 'SecurShield HD' : 'DEXcell FA VSH Glass Mat Roof Board'}${basis ? ' (spec basis: ' + basis + ')' : ''}${att}.` });
+  }
+  // edge, coping, walkways, hail
+  const aux = fix(text);
+  const em = /Roof edge system[^:]{0,20}:\s*([^.]*(?:\.\d+[^.]*)*)/i.exec(aux) || /(SecurEdge[^.]*)/i.exec(aux);
+  if (em) g.edge = cap(em[1]).replace(/\.?$/, '.');
+  const co = /Coping\s*:\s*([^.;]*)/i.exec(aux);
+  if (co) { const c = co[1].replace(/\s+with\b[\s\S]*$/i, '').replace(/,\s*/, ' '); g.coping = cap(c).replace(/\.?$/, '.') + (/SecurEdge|Carlisle/i.test(c) ? '' : ' By others, not part of the Carlisle system.'); }
+  if (/walkway pads?/i.test(aux)) g.walk = 'Carlisle Pressure-Sensitive Walkway Pads' + (/factory-applied tape/i.test(aux) ? ' with factory-applied tape' : '') + '.';
+  const hail = /hail up to (?:and including )?(\d(?:\.\d+)?)\s*(?:inch|")/i.exec(aux);
+  if (hail) { const add = /additional (\d) inch[^.]{0,60}flexible FAST/i.exec(aux); g.hail = `Up to ${hail[1]}" diameter` + (add ? ` (${+hail[1] + +add[1]}" with Flexible FAST)` : '') + '.'; }
+  const nol = /no dollar limit|\bNDL\b|\bNOL\b/i.test(aux);
+  g.warrNote = nol ? 'No dollar limit.' : '';
+  g.layers.sort((a, b) => a.pos - b.pos);
+  return g;
+}
+
 function specToLetter(lines, fileName) {
+  lines = lines.map(l => ({ ...l, t: l.t.replace(/\bl(nsul)/g, 'I$1') }));
+  // drop running page headers and footers (PDF): short lines repeated on many pages
+  const cnt = new Map(); for (const l of lines) cnt.set(l.t, (cnt.get(l.t) || 0) + 1);
+  const pageish = t => /^(page\s*)?\d+(\s*(of|\/)\s*\d+)?$|^\d{2}\s?\d{2}\s?\d{2}(\.\d+)?\s*-\s*\d+$/i.test(t);
+  lines = lines.filter(l => !(l.t.length < 100 && (cnt.get(l.t) >= 3 && !/^[A-Z]\.|^\d+\./.test(l.t)) || pageish(l.t)));
   const text = noMark(lines.map(l => l.t).join('\n'));
   const S = sentences(lines.map(l => ({ t: noMark(l.t) })));
   const info = projectInfo(lines, fileName);
@@ -155,6 +270,8 @@ function specToLetter(lines, fileName) {
   const mm = ASM.membraneOf(memText + ' ' + (memText ? '' : text));
   if (!mm.fam && secFam) mm.fam = secFam;
   let memVal = '';
+  const colorLine = (/(?:Exposed Face )?Color\s*:\s*(White|Black|Gray|Grey|Tan)/i.exec(text) || [])[1];
+  if (colorLine) mm.color = /white/i.test(colorLine) ? 'White' : /gr/i.test(colorLine) ? 'Gray' : /tan/i.test(colorLine) ? 'Tan' : 'Black';
   const placement = (/MEMBRANE PLACEMENT AND ATTACHMENT\s*\(([^)]+)\)/i.exec(text) || [])[1] || '';
   const secure = S.find(s => /^Secure the membrane/i.test(s));
   if (memText && /mechanically|adhered|fastened|installed to|VELCRO/i.test(memText)) {
@@ -223,15 +340,29 @@ function specToLetter(lines, fileName) {
   if (!years) notes.push('Warranty length not found in the spec.');
   if (!deck) notes.push('Deck type not found in the spec.');
 
+  // generic architect specs: describe layers by type, not by Carlisle product
+  const gen = !sd.length && isGeneric(text) ? genericSpec(lines, text) : null;
+  if (gen) {
+    if (gen.mem) memVal = gen.mem;
+    if (gen.layers.length) areas.splice(0, areas.length, { title: info.area || 'Roof Area', deck: '', fields: gen.layers.slice().reverse().map(l => ({ label: l.label, value: l.value })) });
+    for (let i = notes.length - 1; i >= 0; i--) if (/^No insulation|^Membrane thickness/.test(notes[i])) notes.splice(i, 1);
+    notes.push(...gen.notes);
+    if (!info.project) notes.unshift('Project name not found in the spec. Type it in above.');
+  }
   const options = areas.map(a => {
     const f = [];
     if (hm) f.push({ label: 'Building Height', value: 'Approximately ' + clean(hm[1]).replace(/[.,]$/, '') + ' tall.' });
-    if (edge) f.push({ label: 'Edge Metal', value: 'Edge metal system must be purchased from, and supplied by, Carlisle to qualify for the requested warranty.' });
+    if (gen && gen.edge) f.push({ label: 'Edge Metal', value: gen.edge + (/SecurEdge/i.test(gen.edge) ? ' Supplied by Carlisle and included in the warranty.' : '') });
+    else if (edge) f.push({ label: 'Edge Metal', value: 'Edge metal system must be purchased from, and supplied by, Carlisle to qualify for the requested warranty.' });
+    if (gen && gen.coping) f.push({ label: 'Coping', value: gen.coping });
     f.push({ label: 'Membrane', value: memVal });
     f.push(...a.fields);
-    if (vbVal) f.push({ label: 'Vapor Barrier', value: cap(vbVal).replace(/\.?$/, '.') });
+    if (gen && gen.vb) { /* already placed in the layer order */ }
+    else if (vbVal) f.push({ label: 'Vapor Barrier', value: cap(vbVal).replace(/\.?$/, '.') });
     if (prim.length) f.push({ label: 'Primer', value: prim.join(' or ') + '.' });
-    f.push({ label: 'Deck', value: cap(a.deck || deck || 'As indicated on the Contract Drawings').replace(/\.?$/, '.') });
+    f.push({ label: 'Deck', value: gen && /^steel (roof )?deck$/i.test(clean(deck)) && !a.deck ? '22-gauge or heavier steel deck.' : cap(a.deck || deck || 'As indicated on the Contract Drawings').replace(/\.?$/, '.') });
+    if (gen && gen.walk) f.push({ label: 'Walkways', value: gen.walk });
+    if (gen && gen.hail) f.push({ label: 'Hail Coverage', value: gen.hail });
     return { title: a.title || (areas.length > 1 ? 'Roof Area' : 'Assembly'), fields: f, warranty: { years, mph } };
   });
   return {
