@@ -1,0 +1,305 @@
+/* Coastal Docs: read a roofing specification (Word or PDF) and work out the roof assembly.
+   Output has the same shape as ASM.parseLetter, so the review screen, spec and submittal builders all work on it.
+   Also builds the assembly as a Word file and as a PDF page. Works in the browser and in node (tests). */
+(function (root) {
+'use strict';
+const ASM = root.ASM || (typeof require === 'function' ? require('./asm.js') : null);
+const clean = s => String(s || '').replace(/\s+/g, ' ').replace(/\s+([,.;:])/g, '$1').trim();
+const noMark = s => String(s || '').replace(/[®™]/g, '');
+
+/* ---------- 1. Text from the file ---------- */
+// docx: paragraphs with their style; hidden "note to specifier" paragraphs are skipped
+async function docxLines(JSZip, bytes) {
+  const z = await JSZip.loadAsync(bytes);
+  const f = z.file('word/document.xml');
+  if (!f) throw new Error('That Word file has no document text.');
+  const xml = await f.async('string');
+  const out = [];
+  const paras = xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || [];
+  for (const p of paras) {
+    const st = (/<w:pStyle w:val="([^"]+)"/.exec(p) || [])[1] || '';
+    if (/note/i.test(st)) continue;
+    const ppr = (/<w:pPr>[\s\S]*?<\/w:pPr>/.exec(p) || [''])[0];
+    if (/<w:vanish\/>/.test(ppr) && !/<w:r>(?:(?!<w:vanish)[\s\S])*?<w:t/.test(p)) continue;
+    // drop hidden runs
+    const runs = p.match(/<w:r[ >][\s\S]*?<\/w:r>/g) || [];
+    let t = '';
+    for (const r of runs) {
+      if (/<w:vanish\/>/.test(r)) continue;
+      if (/<w:tab\/>/.test(r)) t += ' ';
+      t += (r.match(/<w:t[^>]*>[^<]*<\/w:t>/g) || []).map(x => x.replace(/<[^>]+>/g, '')).join('');
+    }
+    t = clean(t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'"));
+    if (t) out.push({ t, st });
+  }
+  return out;
+}
+function pdfLines(lines) { return lines.map(l => ({ t: l.text, st: '' })); }
+
+// A Carlisle assembly letter (as opposed to a spec)?
+function isLetter(text) { return /considered for (issuance of )?warranty|considered for warranty issuance|acknowledge[s]? (that )?the following/i.test(text) && /Carlisle SynTec/i.test(text) && text.length < 12000; }
+
+/* ---------- 2. Spec -> assembly ---------- */
+const COVER = /HD\b|HD Plus|DEXcell|DensDeck|SECUROCK|gypsum|cover ?board|recovery board/i;
+function thkOf(t) { return (/(\d+\s*\d*\/\d+|\d+(?:\.\d+)?)\s*(?:["”″]|-?\s*inch(?:es)?\b|in\.)/i.exec(t) || [])[1] || ''; }
+function sentences(lines) {
+  const out = [];
+  for (const l of lines) for (const s of l.t.replace(/([a-z)\]])\.(?=[A-Z][a-z])/g, '$1. ').split(/(?<=[.;])\s+(?=[A-Z0-9])/)) { const c = clean(s); if (c.length > 3) out.push(c); }
+  return out;
+}
+function cap(s) { s = clean(s); return s.charAt(0).toUpperCase() + s.slice(1); }
+function lowerFirst(s) { s = clean(s); return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
+function attachPhrase(a) {
+  a = clean(noMark(a)).replace(/^[_\s:]+/, '').replace(/\.$/, '');
+  if (!a) return '';
+  a = a.replace(/^fully adhered/i, 'adhered').replace(/flexible fast\b(?! adhesive)/i, 'Flexible FAST Adhesive').replace(/\bmechanically attached\b/i, 'mechanically fastened');
+  return lowerFirst(a);
+}
+
+function projectInfo(lines, fileName) {
+  let project = '', location = '', area = '';
+  const titles = lines.filter(l => /Title/i.test(l.st)).map(l => l.t)
+    .filter(t => !/^SECTION\b|ROOFING$|SINGLE-PLY|THERMOSET|THERMOPLASTIC|copyright|^\d{2} \d{2} \d{2}|^GENERAL$|^PART\b/i.test(t));
+  const p1 = lines.findIndex(l => /^PART 1\b/i.test(l.t));
+  const pre = /^SECTION\s+\d{2}\s?\d{2}\s?\d{2}/i.test((lines[0] || {}).t || '') && p1 > 0 && p1 < 8
+    ? lines.slice(1, p1).map(l => l.t).filter(t => t.length < 70 && !/ROOFING$|SINGLE-PLY|SINGE-PLY|THERMOSET|THERMOPLASTIC|copyright/i.test(t)) : [];
+  if (titles.length) { project = titles[0]; area = titles[1] || ''; }
+  else if (pre.length) { project = pre[0]; area = pre[1] || ''; }
+  else {
+    const head = lines.slice(0, 25).map(l => l.t);
+    const cand = head.filter(t => t.length < 70 && /[A-Z]/.test(t) && t === t.toUpperCase() && !/^GENERAL$|SINGLE-PLY|ROOFING$|SCOPING|PROJECT NO|REVISION|^ROOF REPLACEMENT$|PREPARED|APPROVED|^SECTION|^(JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER)\b|^PART\b/.test(t));
+    const loc = cand.findIndex(t => /,\s*(NEW YORK|NY|NJ|NEW JERSEY|CT|CONNECTICUT|PA|[A-Z]{2})$/.test(t));
+    if (loc >= 0) { location = cand[loc]; project = cand.slice(0, loc).filter(t => !/ROOF/.test(t) || cand.slice(0, loc).length === 1).join(' ') || cand[0] || ''; }
+    else project = cand[0] || '';
+    const tc = s => s.toLowerCase().replace(/\b([a-z])/g, c => c.toUpperCase()).replace(/\bNy\b/, 'NY');
+    if (project === project.toUpperCase()) project = tc(project);
+    if (location === location.toUpperCase()) location = tc(location);
+  }
+  if (!project && fileName) project = fileName.replace(/\.(docx|pdf)$/i, '').replace(/[_]+/g, ' ');
+  return { project: clean(project), location: clean(location), area: clean(area) };
+}
+
+// Part 3 "INSULATION - SYSTEM DESIGN": areas with Base/Top layers
+function systemDesign(lines) {
+  const i = lines.findIndex(l => /INSULATION\s*[-–]?\s*SYSTEM DESIGN/i.test(l.t));
+  if (i < 0) return [];
+  const areas = []; let area = null, layer = null;
+  const newArea = (title, deck) => { area = { title: clean(title), deck: deck || '', layers: [] }; areas.push(area); layer = null; };
+  for (let j = i + 1; j < lines.length; j++) {
+    const { t, st } = lines[j];
+    if (/Article|Part|EndOf/i.test(st) || (!st && /^[A-Z][A-Z \/&()-]{6,}$/.test(t) && !/LAYER/.test(t))) break;
+    let m;
+    if ((m = /^(Base|Top|Middle|Second|Third|Bottom|Intermediate|First|Cover)?\s*(Layer|Board|Cover ?board)\s*\d*\s*:?\s*(.*)$/i.exec(t)) && t.length < 60) {
+      if (!area) newArea('');
+      layer = { name: clean((m[1] || '') + ' ' + m[2]), type: '', thk: '', att: '' }; area.layers.push(layer);
+      if (m[3]) layer.type = m[3];
+    } else if ((m = /^Type\s*:\s*(.*)$/i.exec(t)) && layer) layer.type = m[1];
+    else if ((m = /^Thickness\s*:\s*(.*)$/i.exec(t)) && layer) layer.thk = m[1];
+    else if ((m = /^Attachment(?: Method)?\s*:\s*(.*)$/i.exec(t)) && layer) layer.att = m[1];
+    else if (t.length < 90) {
+      const d = /\(Deck:\s*([^)]+)\)/i.exec(t);
+      newArea(t.replace(/\(Deck:[^)]*\)/i, '').replace(/:\s*$/, ''), d ? d[1] : '');
+    }
+  }
+  return areas.filter(a => a.layers.length);
+}
+
+function layerValue(l) {
+  let type = clean(noMark(l.type).replace(/^_+/, '').replace(/_+/g, ' '));
+  const tap = /tapered/i.test(type + ' ' + l.thk);
+  const t = thkOf(l.thk) || thkOf(type);
+  if (t && !thkOf(type)) type = t.replace(/^\./, '0.') + '" ' + type;
+  if (/1\/8|1\/4|per foot/i.test(l.thk + type) && tap && !/tapered/i.test(type)) type = 'Tapered ' + type;
+  const att = attachPhrase(l.att);
+  return cap(type + (att ? ' ' + att : '')) + '.';
+}
+
+function specToLetter(lines, fileName) {
+  const text = noMark(lines.map(l => l.t).join('\n'));
+  const S = sentences(lines.map(l => ({ t: noMark(l.t) })));
+  const info = projectInfo(lines, fileName);
+  const notes = [];
+
+  // products named anywhere in the spec
+  const found = new Map();
+  const boiler = /may be (applied|used)|such as|for example|\bor equal\b|acceptable substrates|insulation attachment into|for use with|used with|used for|related sections?/i;
+  const info2 = s => (thkOf(s) ? 2 : 0) + (/mechanically|adhered|fastened|bead|loose/i.test(s) ? 2 : 0) + (s.length > 30 && s.length < 260 ? 1 : 0);
+  for (const s of S) {
+    if (boiler.test(s)) continue;
+    let txt = s;
+    for (const p of ASM.CAT) if (p.re.test(txt)) {
+      const cur = found.get(p.id);
+      if (!cur || info2(s) > info2(cur.s)) found.set(p.id, { p, s });
+      txt = txt.replace(p.re, ' ');
+    }
+  }
+  const has = id => found.has(id);
+  const prods = [...found.values()];
+
+  // membrane
+  let best = null, bs = -1;
+  for (const s of S) {
+    if (!/\d{2,3}\s*[- ]?\s*mil/i.test(s) || !/EPDM|TPO|PVC|KEE|Sure-?\s?(White|Seal|Weld|Flex|Tough)|FleeceBACK|membrane/i.test(s)) continue;
+    if (/warranty is only available|^-|ASTM D 751|Thickness over Scrim/i.test(s)) continue;
+    let sc = 0;
+    if (/mechanically|adhered|fastened|installed to|VELCRO|ballast/i.test(s)) sc += 3;
+    if (/fastened|adhered/i.test(s)) sc += 1;
+    if (/RetroDriller|HP-X|HP Fastener|Piranha|Polymer|Seam Plate|FAST/i.test(s)) sc += 1;
+    if (/membrane/i.test(s)) sc += 2;
+    if (/^(Furnish|Install|Membrane)/i.test(s)) sc += 1;
+    if (/-mil/i.test(s)) sc += 1;
+    if (sc > bs) { bs = sc; best = s; }
+  }
+  const secFam = /07 ?54 ?23|\bTPO\b/i.test(text.slice(0, 600)) ? 'TPO' : /07 ?54 ?19|\bPVC\b/i.test(text.slice(0, 600)) ? 'PVC' : /07 ?53 ?00|EPDM/i.test(text.slice(0, 600)) ? 'EPDM' : '';
+  const memText = best || '';
+  const mm = ASM.membraneOf(memText + ' ' + (memText ? '' : text));
+  if (!mm.fam && secFam) mm.fam = secFam;
+  let memVal = '';
+  const placement = (/MEMBRANE PLACEMENT AND ATTACHMENT\s*\(([^)]+)\)/i.exec(text) || [])[1] || '';
+  const secure = S.find(s => /^Secure the membrane/i.test(s));
+  if (memText && /mechanically|adhered|fastened|installed to|VELCRO/i.test(memText)) {
+    memVal = memText.replace(/^(Install|Furnish|Provide)\s+/i, '');
+  } else {
+    const mil = mm.mil || (/(\d{2,3})\s*[- ]?\s*mil/i.exec(memText) || [])[1] || '';
+    const nm = `${mil ? mil + '-mil ' : ''}${mm.fleece ? 'FleeceBACK ' + (mm.rl ? 'RL ' : mm.afx ? 'AFX ' : '') : ''}${mm.fam === 'EPDM' ? (mm.color === 'White' ? 'Sure-White EPDM' : /Sure-Tough/i.test(memText) ? 'Sure-Tough EPDM' : 'Sure-Seal EPDM') : mm.fam === 'TPO' ? (mm.color && mm.color !== 'White' ? mm.color + ' ' : 'White ') + 'Sure-Weld TPO' : mm.fam === 'PVC' ? 'Sure-Flex ' + (mm.kee ? 'KEE HP' : 'PVC') : 'single-ply'} membrane`;
+    let how = '';
+    if (mm.rl || /RapidLock/i.test(placement)) { const rb = prods.find(x => /RL|RapidLock/.test(x.p.name) && (x.p.art === 'ins')); how = 'installed to the ' + (rb ? rb.p.name.replace(/RapidLock/, 'RL') + ' (RapidLock) board' : 'RapidLock (RL) board') + ' with the VELCRO Brand Securable Solution technology'; }
+    else if (/mechanical/i.test(placement) || mm.att === 'mf') how = secure ? 'mechanically fastened ' + secure.replace(/^Secure the membrane\s*/i, '').replace(/,?\s*centered over[\s\S]*$/i, '') : 'mechanically fastened';
+    else if (mm.fleece) { const sp = (/(\d+)\s*(?:["”″]|-?inch(?:es)?)?\s*(?:o\.?c|on[- ]center)[^.]{0,20}bead/i.exec(text) || [])[1]; how = 'adhered with Flexible FAST Adhesive' + (sp ? ` at ${sp}" on center bead spacing` : ''); }
+    else if (/adhered/i.test(placement)) how = 'fully adhered with bonding adhesive';
+    memVal = nm + (how ? ' ' + how : '');
+    if (!mil) notes.push('Membrane thickness not found in the spec.');
+  }
+  memVal = cap(clean(memVal.replace(/0c\b/g, ' oc').replace(/at at/g, 'at'))).replace(/\.?$/, '.');
+
+  // layers
+  const sd = systemDesign(lines);
+  const areas = [];
+  if (sd.length) {
+    for (const a of sd) {
+      const fields = [];
+      for (const l of a.layers.slice().reverse()) fields.push({ label: COVER.test(l.type) ? 'Cover Board' : /barrier|gypsum|DEXcell|DensDeck/i.test(l.type) && a.layers.indexOf(l) === 0 && a.layers.length > 1 ? 'Thermal Barrier' : 'Insulation', value: layerValue(l) });
+      areas.push({ title: a.title, deck: a.deck, fields });
+    }
+  } else {
+    const ins = prods.filter(x => x.p.art === 'ins' || x.p.art === 'tb');
+    const hd = ins.some(x => /sshd|ibhd|hprb/.test(x.p.id));
+    const fields = [];
+    const val = x => {
+      const s = x.s.replace(/^(Install|Furnish|Provide|Apply)\s+/i, '');
+      const i = s.search(x.p.re);
+      let st = i;
+      const pre = s.slice(Math.max(0, i - 25), i);
+      const tm = /(\d+\s*\d*\/\d+|\d+(?:\.\d+)?)\s*(?:["”″]|-?\s*inch(?:es)?)\s*(?:thick\s*)?$/i.exec(pre);
+      if (tm) st = i - (pre.length - tm.index);
+      if (/tapered/i.test(pre)) st = Math.min(st, s.lastIndexOf('Tapered', i));
+      return cap(s.slice(Math.max(0, st))).replace(/\.?$/, '.');
+    };
+    const tops = [], mids = [], bots = [];
+    for (const x of ins) {
+      const isHd = /sshd|ibhd|hprb/.test(x.p.id);
+      if (isHd) tops.push({ label: 'Cover Board', value: val(x) });
+      else if (x.p.art === 'tb') (hd || !ins.some(y => y.p.art === 'ins') ? (hd ? bots : tops) : tops).push({ label: hd ? 'Thermal Barrier' : 'Cover Board', value: val(x) });
+      else mids.push({ label: 'Insulation', value: val(x) });
+    }
+    fields.push(...tops, ...mids, ...bots);
+    areas.push({ title: info.area || 'Roof Area', deck: '', fields });
+    if (!ins.length) notes.push('No insulation or cover board products found. Add them below.');
+  }
+
+  // vapor barrier, primer, deck, edge, height, warranty
+  const vb = prods.filter(x => x.p.art === 'vb');
+  const vbVal = vb.map(x => { const m = /(self-adhered|adhered|mechanically[^.,;]*|loose[- ]laid)[^.;]{0,40}/i.exec(x.s); return x.p.name + (m ? ' ' + lowerFirst(m[0]) : ''); }).join(' or ');
+  const prim = prods.filter(x => x.p.art === 'cpa' && /primer|cav-?grip|ccw/i.test(x.p.name)).map(x => x.p.name.replace(/ Adhesive \/ Primer$/, ' Primer'));
+  let deck = '';
+  const dl = lines.find(l => /^Deck\s*:/i.test(l.t));
+  if (dl) deck = dl.t.replace(/^Deck\s*:\s*/i, '');
+  if (!deck) { const m = /(?<![a-z])(?:minimum\s+)?(?:\d+[- ]gauge\s+)?(?:\d+\s*\d*\/?\d*["”]?\s*(?:thick\s*)?)?(?:existing\s+)?(?:structural\s+)?(steel|concrete|plywood|wood plank|wood|gypsum|lightweight insulating concrete|cementitious wood fiber|tectum|fiberglass panel|metal)\s+(?:roof\s+)?deck(?:ing)?/i.exec(text); if (m && !/related|section|05 31|ASTM|\bor\s*$|into\s*$/i.test(text.slice(Math.max(0, m.index - 40), m.index)) && !/^s\b/.test(text.slice(m.index + m[0].length))) deck = m[0]; }
+  if (!deck && /purlin/i.test(text)) deck = 'Existing structural purlins (metal roof retrofit)';
+  const edge = /SecurEdge|edge metal (system )?must be|supplied by,? Carlisle/i.test(text);
+  const hm = /building height[^.\n]{0,25}?(\d+\s*(?:feet|ft|’|')[^.\n]{0,10})/i.exec(text) || /elevation\s+(\d+\s*[’']\s*[-–]?\s*\d*\s*[”"]?)/i.exec(text);
+  const years = (/Duration\s*:\s*(\d{1,2})\s*Years?/i.exec(text) || /(\d{1,2})[- ]year[^.\n]{0,40}warrant/i.exec(text) || /warrant[^.\n]{0,60}?(\d{1,2})[- ]year/i.exec(text) || [])[1] || '';
+  const mph = (/(\d{2,3})\s*[- ]?mph/i.exec(text) || [])[1] || '';
+  if (!years) notes.push('Warranty length not found in the spec.');
+  if (!deck) notes.push('Deck type not found in the spec.');
+
+  const options = areas.map(a => {
+    const f = [];
+    if (hm) f.push({ label: 'Building Height', value: 'Approximately ' + clean(hm[1]).replace(/[.,]$/, '') + ' tall.' });
+    if (edge) f.push({ label: 'Edge Metal', value: 'Edge metal system must be purchased from, and supplied by, Carlisle to qualify for the requested warranty.' });
+    f.push({ label: 'Membrane', value: memVal });
+    f.push(...a.fields);
+    if (vbVal) f.push({ label: 'Vapor Barrier', value: cap(vbVal).replace(/\.?$/, '.') });
+    if (prim.length) f.push({ label: 'Primer', value: prim.join(' or ') + '.' });
+    f.push({ label: 'Deck', value: cap(a.deck || deck || 'As indicated on the Contract Drawings').replace(/\.?$/, '.') });
+    return { title: a.title || (areas.length > 1 ? 'Roof Area' : 'Assembly'), fields: f, warranty: { years, mph } };
+  });
+  return {
+    src: 'spec', date: '', attn: [], project: info.project, location: info.location, options,
+    warranty: { years, mph }, closing: '', signer: '', notes,
+    raw: text.slice(0, 20000),
+  };
+}
+
+/* ---------- 3. The assembly as a document ---------- */
+function assemblyModel(L, opts) {
+  const o = opts || {}, c = o.contact || {};
+  const M = [], P = (st, t) => M.push([st, t]);
+  P('ARCATTitle', 'ROOF ASSEMBLY'); P('ARCATTitle', L.project || ''); if (L.location) P('ARCATTitle', L.location);
+  P('ARCATNormal', '');
+  P('ARCATNormal', 'Proposed Carlisle roof assembly' + (o.source ? ', taken from ' + o.source : '') + '. Submit to Carlisle for review and an assembly letter before bidding.');
+  P('ARCATNormal', '');
+  for (const op of o.only ? L.options.filter((_, i) => o.only.includes(i)) : L.options) {
+    if (L.options.length > 1 || (op.title && op.title !== 'Assembly')) P('ARCATArticle', op.title);
+    for (const f of op.fields) P('ARCATParagraph', f.label + ': ' + f.value);
+    P('ARCATNormal', '');
+  }
+  const y = o.years || L.warranty.years, m = o.mph || L.warranty.mph;
+  if (y || m) P('ARCATNormal', `Requested warranty: ${y ? y + '-year Carlisle Golden Seal Total Roofing System warranty' : 'Carlisle warranty'}${m ? ' with ' + m + '-MPH wind speed coverage' : ''}.`);
+  P('ARCATNormal', '');
+  if (c.name) P('ARCATNormal', 'Prepared by: ' + [c.name, c.company].filter(Boolean).join(', '));
+  if (c.phone || c.email) P('ARCATNormal', [c.phone, c.email].filter(Boolean).join('  |  '));
+  if (o.date) P('ARCATNormal', o.date);
+  return { num: 'Roof Assembly', title: 'ROOF ASSEMBLY', fam: '', model: M };
+}
+
+async function assemblyPdf(PDFLib, L, opts) {
+  const o = opts || {}, c = o.contact || {};
+  const { PDFDocument, StandardFonts, rgb } = PDFLib;
+  const doc = await PDFDocument.create();
+  const F = await doc.embedFont(StandardFonts.Helvetica), FB = await doc.embedFont(StandardFonts.HelveticaBold);
+  const safe = (f, s) => { let r = ''; for (const ch of String(s || '')) { try { f.encodeText(ch); r += ch; } catch (e) { r += ({ '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"', '\u2013': '-', '\u2014': '-', '\u2032': "'", '\u2033': '"' })[ch] || ''; } } return r; };
+  const W = 612, H = 792, ink = rgb(0.1, 0.12, 0.15), blue = rgb(0.11, 0.30, 0.57), grey = rgb(0.4, 0.43, 0.47);
+  let pg = doc.addPage([W, H]), y = H - 72;
+  const need = h => { if (y - h < 60) { pg = doc.addPage([W, H]); y = H - 72; } };
+  const wrap = (f, s, size, w) => { const out = []; let line = ''; for (const word of safe(f, s).split(/\s+/)) { const t = line ? line + ' ' + word : word; if (f.widthOfTextAtSize(t, size) > w && line) { out.push(line); line = word; } else line = t; } if (line) out.push(line); return out; };
+  const text = (s, f = F, size = 10.5, x = 72, color = ink, w = W - 144) => { for (const ln of wrap(f, s, size, w)) { need(size + 4); pg.drawText(ln, { x, y, size, font: f, color }); y -= size + 4; } };
+  text('ROOF ASSEMBLY', FB, 16, 72, blue); y -= 4;
+  text(L.project || '', FB, 12); if (L.location) text(L.location, F, 11, 72, grey);
+  y -= 8;
+  text('Proposed Carlisle roof assembly' + (o.source ? ', taken from ' + o.source : '') + '. Submit to Carlisle for review and an assembly letter before bidding.', F, 10, 72, grey);
+  y -= 10;
+  for (const op of o.only ? L.options.filter((_, i) => o.only.includes(i)) : L.options) {
+    if (L.options.length > 1 || (op.title && op.title !== 'Assembly')) { y -= 4; text(op.title, FB, 11.5, 72, blue); y -= 2; }
+    for (const f of op.fields) {
+      const lab = safe(FB, f.label + ':');
+      const lines = wrap(F, f.value, 10.5, W - 72 - 190);
+      need(lines.length * 14.5 + 4);
+      pg.drawText(lab, { x: 72, y, size: 10.5, font: FB, color: ink });
+      for (const ln of lines) { pg.drawText(ln, { x: 190, y, size: 10.5, font: F, color: ink }); y -= 14.5; }
+      y -= 4;
+    }
+    y -= 6;
+  }
+  const yy = o.years || L.warranty.years, m = o.mph || L.warranty.mph;
+  if (yy || m) { y -= 4; text(`Requested warranty: ${yy ? yy + '-year Carlisle Golden Seal Total Roofing System warranty' : 'Carlisle warranty'}${m ? ' with ' + m + '-MPH wind speed coverage' : ''}.`, FB, 10.5); }
+  y -= 18;
+  if (c.name) text('Prepared by: ' + [c.name, c.company].filter(Boolean).join(', '), F, 10.5);
+  if (c.phone || c.email) text([c.phone, c.email].filter(Boolean).join('   |   '), F, 10.5);
+  if (o.date) text(o.date, F, 10, 72, grey);
+  return await doc.save();
+}
+
+const SPEC = { docxLines, pdfLines, isLetter, specToLetter, assemblyModel, assemblyPdf, systemDesign };
+if (typeof module !== 'undefined' && module.exports) module.exports = SPEC; else root.SPEC = SPEC;
+})(typeof self !== 'undefined' ? self : this);
