@@ -54,6 +54,7 @@ async function pdfText(bytes) {
   const pdf = await self.pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
   const pages = [];
   for (let i = 1; i <= pdf.numPages; i++) {
+    if (pdf.numPages > 40 && i % 20 === 1) $('lmsg').textContent = `Reading page ${i} of ${pdf.numPages}…`;
     const p = await pdf.getPage(i);
     const tc = await p.getTextContent();
     pages.push(tc.items.map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width })));

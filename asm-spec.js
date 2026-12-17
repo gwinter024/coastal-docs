@@ -224,7 +224,32 @@ function genericSpec(lines, text) {
   return g;
 }
 
+// A whole project manual: keep only the Division 07 roofing sections
+// (07 5x membrane roofing, 07 22 roof insulation, 07 26 vapor retarders, 07 62 flashing, 07 71/72 roof specialties).
+const ROOF_SEC = /^07\s?(5\d|22|26|62|71|72)/;
+function roofSections(lines) {
+  const secRe = /^SECTION\s+(\d{2})\s?(\d{2})\s?(\d{2})(\.\d+)?\b\s*[-–:]?\s*(.*)$/;
+  const heads = [];
+  lines.forEach((l, i) => { const m = secRe.exec(l.t); if (m) heads.push({ i, num: `${m[1]} ${m[2]} ${m[3]}${m[4] || ''}`, title: clean(m[5]) }); });
+  const nums = [...new Set(heads.map(h => h.num))];
+  // a manual has several sections from other divisions, each closed by END OF SECTION
+  const ends = lines.filter(l => /^END OF SECTION/i.test(l.t)).length;
+  if (nums.length < 3 || ends < 2 || nums.filter(n => !/^07/.test(n)).length < 1 || !nums.some(n => /^07 5\d/.test(n))) return null;
+  const keep = [], found = new Map();
+  let cur = '';
+  lines.forEach((l, i) => {
+    const h = heads.find(x => x.i === i);
+    if (h) { cur = h.num; if (ROOF_SEC.test(cur) && !found.has(cur)) found.set(cur, h.title); }
+    if (ROOF_SEC.test(cur)) keep.push(l);
+    if (/^END OF SECTION/i.test(l.t)) cur = '';
+  });
+  return { lines: keep, sections: [...found].map(([n, t]) => n + (t ? ' ' + t.replace(/\s*-\s*$/, '') : '')) };
+}
+
 function specToLetter(lines, fileName) {
+  const all = lines;
+  const man = roofSections(lines);
+  if (man) lines = man.lines;
   lines = lines.map(l => ({ ...l, t: l.t.replace(/\bl(nsul)/g, 'I$1') }));
   // drop running page headers and footers (PDF): short lines repeated on many pages
   const cnt = new Map(); for (const l of lines) cnt.set(l.t, (cnt.get(l.t) || 0) + 1);
@@ -232,8 +257,9 @@ function specToLetter(lines, fileName) {
   lines = lines.filter(l => !(l.t.length < 100 && (cnt.get(l.t) >= 3 && !/^[A-Z]\.|^\d+\./.test(l.t)) || pageish(l.t)));
   const text = noMark(lines.map(l => l.t).join('\n'));
   const S = sentences(lines.map(l => ({ t: noMark(l.t) })));
-  const info = projectInfo(lines, fileName);
+  const info = man ? projectInfo(all.slice(0, Math.max(1, all.findIndex(l => /^SECTION\s+\d{2}/i.test(l.t)))).concat(all.slice(0, 60)), fileName) : projectInfo(lines, fileName);
   const notes = [];
+  if (man) notes.push('Read the Division 07 roofing sections of the project manual: ' + man.sections.join('; ') + '.');
 
   // products named anywhere in the spec
   const found = new Map();
