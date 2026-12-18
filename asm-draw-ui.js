@@ -59,6 +59,7 @@ function useOpt() {
   $('d-sys').value = `${att} ${m.fleece ? 'FleeceBACK ' : ''}${m.fam || ''}`.trim();
   const dk = D.lay.deck || ''; $('d-deck').value = /steel|metal/i.test(dk) ? 'Steel' : /concrete/i.test(dk) ? 'Concrete' : /wood|plywood/i.test(dk) ? 'Wood' : /gypsum/i.test(dk) ? 'Gypsum' : dk.replace(/\.$/, '');
   $('d-lay').innerHTML = D.lay.L.map(l => `<li>${esc(l.t)}</li>`).join('');
+  const Z = DRAW.zonesOf(D.lay, D.letter.raw); $('d-perim').placeholder = Z.perimFromLetter ? `${Z.perimW} (from the letter)` : Z.differs ? '8 (letter gives no width)' : 'Only if zones differ';
   $('d-src').value = D.lay.L.some(l => l.k === 'taper') ? 'tapered' : 'deck';
   pickDets(); ready();
 }
@@ -138,6 +139,7 @@ function draw() {
   if (D.cut) line(D.cut.from, D.cut.to, 1.5, '#d9534f', [8, 3, 2, 3]);
   for (const d of g.drains) for (const p of (d.pair.length === 2 ? d.pair : [d.at])) { const [x, y] = toS(p); cx.beginPath(); cx.arc(x, y, Math.max(3, 0.4 * V.z), 0, 7); cx.fillStyle = '#fff'; cx.fill(); cx.lineWidth = 1.5; cx.strokeStyle = '#13708a'; cx.stroke(); }
   for (const it of [...g.items, ...(live ? [live] : [])]) drawItem(it);
+  if (g.polyAsm && (tool === 'asm' || g.polyAsm.some(n => n > 1))) g.polys.forEach((q, i) => { const c = q.reduce((s, p) => [s[0] + p[0] / q.length, s[1] + p[1] / q.length], [0, 0]); const [x, y] = toS(c); cx.beginPath(); for (let k = 0; k < 6; k++) cx[k ? 'lineTo' : 'moveTo'](x + 13 * Math.cos(k * Math.PI / 3), y + 13 * Math.sin(k * Math.PI / 3)); cx.closePath(); cx.fillStyle = '#fff'; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = '#13708a'; cx.stroke(); cx.fillStyle = '#13708a'; cx.font = 'bold 13px system-ui'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(String(g.polyAsm[i] || 1), x, y); cx.textAlign = 'start'; cx.textBaseline = 'alphabetic'; });
   if (align) { align.pts.forEach((p, i) => { if (!p.roof) return; const [x, y] = toS(p.roof); cx.beginPath(); cx.arc(x, y, 9, 0, 7); cx.lineWidth = 3; cx.strokeStyle = '#e8613c'; cx.stroke(); cx.fillStyle = '#e8613c'; cx.font = 'bold 13px system-ui'; cx.fillText(String(i + 1), x + 11, y - 9); }); }
 }
 function drawItem(it) {
@@ -158,6 +160,7 @@ const HINT = {
   curb: 'Drag a box for a curb or rooftop unit.',
   pipe: 'Tap to add a pipe penetration.',
   drain: 'Tap to add a roof drain.',
+  asm: 'Tap a roof area to change which assembly from the letter it gets (1, 2, 3). Areas are hatched and tagged by assembly on sheet 1.',
   erase: 'Tap a pad, screen, curb, pipe or drain to remove it.',
   align: 'Line up the plan: tap a roof corner on the black outline, then tap the same corner on the plan. Do this for two corners far apart.',
 };
@@ -182,7 +185,7 @@ cv.addEventListener('pointermove', e => {
   if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); V.z = Math.min(200, Math.max(0.5, pinch.z * d / pinch.d)); const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; V.px = pinch.c[0] - m[0] / V.z; V.py = pinch.c[1] - m[1] / V.z; draw(); return; }
   if (!dragStart) return; if (Math.hypot(sx - dragStart.sx, sy - dragStart.sy) > 6) dragStart.moved = true;
   const f = toF(sx, sy), a = dragStart.f;
-  if (tool === 'pan' || tool === 'align' || tool === 'erase' || tool === 'pipe' || tool === 'drain') { if (dragStart.moved) { V.px = dragStart.px - (sx - dragStart.sx) / V.z; V.py = dragStart.py - (sy - dragStart.sy) / V.z; draw(); } return; }
+  if (tool === 'pan' || tool === 'align' || tool === 'erase' || tool === 'asm' || tool === 'pipe' || tool === 'drain') { if (dragStart.moved) { V.px = dragStart.px - (sx - dragStart.sx) / V.z; V.py = dragStart.py - (sy - dragStart.sy) / V.z; draw(); } return; }
   if (!dragStart.moved) return;
   if (tool === 'screen' || tool === 'curb') live = { type: tool, x: Math.min(a[0], f[0]), y: Math.min(a[1], f[1]), w: Math.abs(f[0] - a[0]), h: Math.abs(f[1] - a[1]) };
   else if (tool === 'pad') live = null, D.row = rowPads(a, f), draw(), D.row.forEach(drawItem);
@@ -203,6 +206,10 @@ cv.addEventListener('pointerup', e => {
     D.geo.items.forEach((it, i) => { if (it.type === 'pipe' ? Math.hypot(f[0] - it.x, f[1] - it.y) < tol + 0.5 : f[0] > it.x - tol && f[0] < it.x + it.w + tol && f[1] > it.y - tol && f[1] < it.y + it.h + tol) hit = i; });
     if (hit >= 0) { snapshot(); D.geo.items.splice(hit, 1); draw(); return; }
     const di = D.geo.drains.findIndex(d => Math.hypot(f[0] - d.at[0], f[1] - d.at[1]) < tol + 1); if (di >= 0) { snapshot(); D.geo.drains.splice(di, 1); draw(); }
+  } else if (tool === 'asm') {
+    const hits = D.geo.polys.map((q, i) => [i, q]).filter(([, q]) => DRAW.inPoly(f, q)).sort((a, b) => Math.abs(DRAW.area(a[1])) - Math.abs(DRAW.area(b[1])));
+    if (!hits.length) return; const i = hits[0][0], n = Math.min(3, Math.max(2, (D.letter && D.letter.options || []).length));
+    const pa = D.geo.polyAsm = D.geo.polys.map((_, k) => (D.geo.polyAsm || [])[k] || 1); pa[i] = pa[i] % n + 1; draw();
   } else if (tool === 'align' && align) alignTap(f);
 });
 cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); pinch = null; dragStart = null; live = null; });
@@ -279,13 +286,15 @@ $('d-go').addEventListener('click', async () => {
     let n = 0;
     for (const w of want) {
       const d = docs.find(x => x.id === w.id); prog(0.05 + 0.75 * n++ / Math.max(1, want.length), `Getting detail ${n} of ${want.length}: ${w.n}`);
-      const b = d && await getDoc(d, assets); if (b) details.push({ bytes: b, label: w.n }); else missing.push(w.n);
+      const b = d && await getDoc(d, assets); if (b) details.push({ bytes: b, label: w.n, feat: w.feat }); else missing.push(w.n);
     }
     prog(0.85, 'Drawing the sheets…');
     const slopeTxt = $('d-slope').value.trim() || '1/4"', slopeIn = (() => { const m = slopeTxt.match(/(\d+)\s*\/\s*(\d+)/); return m ? m[1] / m[2] : parseFloat(slopeTxt) || 0.25; })();
     const geo = { ...D.geo };
     const r = await DRAW.buildSet(PDFLib, {
-      geo, lay: D.lay, cut: D.cut, slope: slopeTxt, layout: $('d-sheets').value, deckSlope: $('d-src').value ? $('d-src').value === 'deck' : undefined, slopeIn, minTaper: parseFloat($('d-min').value) || 0, details, scale: $('d-scale').value || undefined,
+      geo, lay: D.lay, raw: D.letter.raw, perimW: parseFloat($('d-perim').value) || 0, zones: $('d-zones').value === 'on' ? true : $('d-zones').value === 'off' ? false : undefined,
+      sheetLayout: $('d-shl').value === 'on' ? true : $('d-shl').value === 'off' ? false : undefined, sheetWidth: parseFloat($('d-shw').value) || 0, seamDir: $('d-seam').value || undefined,
+      lays: $('d-allopt').value === 'all' || (D.geo.polyAsm || []).some(n => n > 1) ? D.letter.options.map((op, i) => ({ lay: i === D.opt ? D.lay : DRAW.layersOf(op), title: op.title || 'Option ' + (i + 1) })) : undefined, cut: D.cut, slope: slopeTxt, layout: $('d-sheets').value, deckSlope: $('d-src').value ? $('d-src').value === 'deck' : undefined, slopeIn, minTaper: parseFloat($('d-min').value) || 0, details, scale: $('d-scale').value || undefined,
       info: {
         company: $('d-co').value.trim(), logo: await logoBytes(), addr: $('d-addr').value.trim(), project: $('d-proj').value.trim(), location: $('d-loc').value.trim(),
         repName: $('d-rn').value.trim(), repPhone: $('d-rp').value.trim(), repEmail: $('d-re').value.trim(), applicator: $('d-app').value.trim(),

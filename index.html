@@ -344,6 +344,12 @@ h1.hero .w,.lede .w{display:none}body.v-drw h1.hero .d,body.v-drw h1.hero .a,bod
 <label class="f">Field slope from<select id="d-src"><option value="tapered">Tapered insulation</option><option value="deck">Sloped deck</option></select></label>
 <label class="f">Tapered start thickness (in.)<input id="d-min" value="0.5" inputmode="decimal"></label>
 <label class="f">Sheets<select id="d-sheets"><option value="">One sheet if it fits</option><option value="full">Plan + detail sheets</option></select></label>
+<label class="f">Roof zones on plan<select id="d-zones"><option value="">When fastening changes by zone</option><option value="on">Always show</option><option value="off">Don't show</option></select></label>
+<label class="f">Perimeter / corner zone width (ft)<input id="d-perim" inputmode="decimal" placeholder="From the letter, else 8"></label>
+<label class="f">Assemblies on sheet 1<select id="d-allopt"><option value="">The one picked above</option><option value="all">Every assembly in the letter (up to 3)</option></select></label>
+<label class="f">Membrane sheet layout plan<select id="d-shl"><option value="">When the membrane is mechanically fastened</option><option value="on">Always add</option><option value="off">Don't add</option></select></label>
+<label class="f">Membrane sheet width (ft)<input id="d-shw" inputmode="decimal" placeholder="From the letter, else 10"></label>
+<label class="f">Membrane seams run<select id="d-seam"><option value="">Left to right</option><option value="v">Top to bottom</option></select></label>
 <label class="f">Plan scale<select id="d-scale"><option value="">Largest that fits</option><option>1/4"</option><option>3/16"</option><option>1/8"</option><option>3/32"</option><option>1/16"</option></select></label>
 </div>
 <p class="kv" style="margin-top:10px"><span id="d-scl">Scale comes from a dimension on the tapered layout.</span> <span>Roof size: <b id="d-size">–</b></span></p>
@@ -353,7 +359,7 @@ h1.hero .w,.lede .w{display:none}body.v-drw h1.hero .d,body.v-drw h1.hero .a,bod
 <div class="card" id="d-ed" hidden>
 <h2><span class="n">3</span>Roof plan</h2>
 <div class="tools" id="d-tools">
-<button type="button" data-t="pan">Move</button><button type="button" data-t="pad">Walk pad</button><button type="button" data-t="screen">Screen</button><button type="button" data-t="curb">Curb / unit</button><button type="button" data-t="pipe">Pipe</button><button type="button" data-t="drain">Drain</button><button type="button" data-t="erase">Erase</button><button type="button" id="d-undo">Undo</button>
+<button type="button" data-t="pan">Move</button><button type="button" data-t="pad">Walk pad</button><button type="button" data-t="screen">Screen</button><button type="button" data-t="curb">Curb / unit</button><button type="button" data-t="pipe">Pipe</button><button type="button" data-t="drain">Drain</button><button type="button" data-t="asm">Assembly #</button><button type="button" data-t="erase">Erase</button><button type="button" id="d-undo">Undo</button>
 </div>
 <p class="msg" id="d-hint"></p>
 <div class="cvw"><canvas id="d-cv" aria-label="Roof plan editor"></canvas><div class="zm"><button type="button" id="d-zi" aria-label="Zoom in">+</button><button type="button" id="d-zo" aria-label="Zoom out">−</button><button type="button" id="d-fit" aria-label="Fit">⤢</button></div></div>

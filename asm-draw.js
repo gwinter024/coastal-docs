@@ -274,7 +274,7 @@ function layersOf(opt) {
   const bbPer = (cb.match(/(\d+)\s*(?:"|”|-?inch)\s*(?:on center|o\.?\s*c\.?)\s*bead spacing in (?:a|the)\s*(?:minimum\s*)?(\d+)'?\s*(?:wide\s*)?perimeter/i) || []);
   const boardBead = bb ? { sp: +bb[2], adh: cleanTM(bb[1]), per: bbPer[1] ? +bbPer[1] : 0, perW: bbPer[2] ? +bbPer[2] : 0 } : null;
   if (boardBead) { const bi = L.findIndex(l => l.k === 'board'); if (bi >= 0) L.splice(bi + 1, 0, { k: 'adhesive', t: `${boardBead.adh} (${boardBead.sp}" o.c. beads in field${boardBead.per ? `, ${boardBead.per}" o.c. in ${boardBead.perW}' perimeter` : ''})`, th: 0.05 }); }
-  return { L, mem: m, memText: mem, bead: bead ? +bead : 0, boardBead, fastN, fastPer: cbFast ? 'board' : insFastN ? '4x8' : '', attachTxt: mem, deck: deck, ins, edge: get(/edge/), F };
+  return { L, fields: (opt && opt.fields) || [], mem: m, memText: mem, bead: bead ? +bead : 0, boardBead, fastN, fastPer: cbFast ? 'board' : insFastN ? '4x8' : '', attachTxt: mem, deck: deck, ins, edge: get(/edge/), F };
 }
 
 /* ---------- 5. pick Carlisle details for the system ---------- */
@@ -372,7 +372,7 @@ function titleBlock(c, I, sheetNo, sheets, W, Hh) {
   box(0.6 * IN, yy => { lab('Revisions', yy); (I.revs || []).slice(0, 2).forEach((r, i) => c.text(r, x0 + pad, yy + 23 + i * 10, 7)); });
   // legend
   const ly = y; lab('Legend', ly);
-  const L = [['pad', 'Walkway pads'], ['screen', 'Equipment screen'], ['curb', 'Curb / equipment'], ['drain', 'Roof drain'], ['arrow', 'Slope direction'], ['ridge', 'Ridge / valley / cricket'], ['pipe', 'Pipe penetration'], ['cut', 'Section cut']];
+  const L = [['pad', 'Walkway pads'], ['screen', 'Equipment screen'], ['curb', 'Curb / equipment'], ['drain', 'Roof drain'], ['arrow', 'Slope direction'], ['ridge', 'Ridge / valley / cricket'], ['pipe', 'Pipe penetration'], ['cut', 'Section cut'], ['det', 'Detail no. / sheet']].concat(I.zones ? [['perim', 'Zone 2 - perimeter'], ['corner', 'Zone 3 - corners']] : []);
   L.forEach(([k, t], i) => {
     const yy = ly + 24 + i * 15, sx = x0 + pad + 4;
     if (k === 'pad') { c.rect(sx, yy - 8, 10, 10, { w: 0.6 }); c.hatch(sx, yy - 8, 10, 10, 2.5); }
@@ -383,8 +383,13 @@ function titleBlock(c, I, sheetNo, sheets, W, Hh) {
     else if (k === 'ridge') c.line(sx - 2, yy - 3, sx + 22, yy - 3, { w: 0.5, c: [0.35, 0.35, 0.35] });
     else if (k === 'pipe') c.circle(sx + 8, yy - 3, 3);
     else if (k === 'cut') { c.line(sx - 2, yy - 3, sx + 22, yy - 3, { w: 1.2, dash: [8, 2, 2, 2] }); }
+    else if (k === 'det') bubble(c, sx + 9, yy - 3, '1', 'A2', 7);
+    else if (k === 'perim' || k === 'corner') c.rect(sx, yy - 9, 18, 11, { w: 0.5, fill: ZONE_FILL[k] });
     c.text(t, sx + 30, yy, 7.5);
   });
+  // approval stamp (reviewer's box)
+  const ay = ly + 24 + L.length * 15 + 4; c.line(x0, ay, x0 + w, ay, { w: 0.9 }); lab('Approval', ay);
+  c.rect(x0 + pad, ay + 18, w - 2 * pad, 1.25 * IN, { w: 0.5, dash: [4, 3] });
   // manufacturer block (Carlisle) above the drawing number
   const my = y0 + h - 1.25 * IN - 0.95 * IN; c.line(x0, my, x0 + w, my, { w: 0.9 });
   lab('Roof system manufacturer', my);
@@ -396,7 +401,7 @@ function titleBlock(c, I, sheetNo, sheets, W, Hh) {
   c.line(x0 + cw, y, x0 + cw, y0 + h, { w: 0.6 }); c.line(x0, y + 0.62 * IN, x0 + w, y + 0.62 * IN, { w: 0.6 });
   const cell = (t, v, xx, yy, big) => { c.text(t.toUpperCase(), xx + pad, yy + 11, 6.5, { bold: true, c: [0.25, 0.25, 0.25] }); c.text(v || '', xx + pad, yy + (big ? 35 : 31), big ? 15 : 10, { bold: !!big }); };
   cell('Drawn by', I.drawnBy, x0, y); cell('Date', I.date, x0 + cw, y);
-  cell('Drawing no.', I.dwgNo, x0, y + 0.62 * IN, true); cell('Sheet', `${sheetNo} of ${sheets}`, x0 + cw, y + 0.62 * IN, true);
+  cell('Drawing no.', I.dwgNo, x0, y + 0.62 * IN, true); cell('Sheet', 'A' + sheetNo, x0 + cw, y + 0.62 * IN, true); c.text(`${sheetNo} OF ${sheets}`, x0 + w - pad, y + 0.62 * IN + 35, 8, { align: 'right', c: [0.3, 0.3, 0.3] });
   return x0;
 }
 
@@ -418,10 +423,15 @@ function drawPlan(c, g, box, opt) {
   const k = sc[0] * IN; // sheet points per foot
   const ox = box.x + (box.w - g.w * k) / 2, oy = box.y + (box.h - 0.9 * IN - g.h * k) / 2;
   const P = p => [ox + p[0] * k, oy + p[1] * k];
+  if (opt.zoneW > 0) drawZones(c, g, P, opt.zoneW);
   // hips/valleys/crickets
   for (const [a, b] of g.lines) { const A = P(a), B = P(b); c.line(A[0], A[1], B[0], B[1], { w: 0.45, c: [0.45, 0.45, 0.45] }); }
   // items under the outline
   for (const it of g.items || []) drawItem(c, it, P, k);
+  // assembly hatch + tag per roof area (when areas use different assemblies)
+  const pa = g.polyAsm || [], tags = opt.asmTags ?? pa.some(n => n > 1);
+  if (tags && !opt.layoutOnly) g.polys.forEach((q, i) => { const n = pa[i] || 1; if (opt.lays > 1 || pa.some(m => m > 1)) hatchAsm(c, q.map(P), n); const [lx, ly] = P(labelPoint(q)); hexTag(c, lx, ly, n, 12); });
+  if (opt.seams) drawSeams(c, g, P, k, opt.seams);
   // roof areas
   for (const q of g.polys) c.poly(q.map(P), { w: 2.6 });
   // drains
@@ -430,14 +440,14 @@ function drawPlan(c, g, box, opt) {
     if (opt.drainLabels !== false) { const [x, y] = P(d.at); const lx = x - 0.55 * IN, ly = y - 0.6 * IN; c.line(lx + 6, ly + 3, x - 3, y - 3, { w: 0.5 }); c.text(d.scupper ? 'Scupper' : 'Roof Drain', lx, ly, 9, { align: 'center' }); }
   });
   // slope arrows
-  for (const a of g.arrows) {
+  for (const a of opt.layoutOnly ? [] : g.arrows) {
     const T = P(a.tail), H = P(a.tip);
     if (a.small) { const L = Math.hypot(H[0] - T[0], H[1] - T[1]) || 1, u = [(H[0] - T[0]) / L, (H[1] - T[1]) / L], len = Math.max(L, 1.8 * k); c.arrow(H[0] - u[0] * len, H[1] - u[1] * len, H[0], H[1], { w: 0.6, head: 4.5 }); }
     else c.arrow(T[0], T[1], H[0], H[1], { w: 1, head: 9 });
   }
   // slope note in each area (at the arrow farthest from drains)
   const slope = opt.slope || '1/4"';
-  for (const q of g.polys) {
+  for (const q of opt.layoutOnly ? [] : g.polys) {
     const big = g.arrows.filter(a => !a.small && inPoly(a.tip, q)); if (!big.length) continue;
     const R = q.map(P); let done = false;
     for (const a of big) { if (done) break; const T = P(a.tail), Hd = P(a.tip), L = Math.hypot(Hd[0] - T[0], Hd[1] - T[1]) || 1, nx = -(Hd[1] - T[1]) / L, ny = (Hd[0] - T[0]) / L;
@@ -445,12 +455,14 @@ function drawPlan(c, g, box, opt) {
         if ([[tx - w2, ty - 10], [tx + w2, ty - 10], [tx - w2, ty + 14], [tx + w2, ty + 14]].every(p => inPoly(p, R))) { c.text(`Slope: ${slope} = 1'`, tx, ty, 10, { align: 'center' }); c.text('(Typical)', tx, ty + 12, 10, { align: 'center' }); done = true; break; } } }
   }
   // section cut
-  if (opt.cut) {
+  if (opt.cut && !opt.layoutOnly) {
     const A = P(opt.cut.from), B = P(opt.cut.to), L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L];
     const A2 = [A[0] - u[0] * 18, A[1] - u[1] * 18], B2 = [B[0] + u[0] * 18, B[1] + u[1] * 18];
     c.line(A2[0], A2[1], B2[0], B2[1], { w: 1.1, dash: [10, 3, 3, 3] });
     for (const E of [A2, B2]) { const ex = E === A2 ? -1 : 1, cx = E[0] + u[0] * 12 * ex, cy = E[1] + u[1] * 12 * ex; c.circle(cx, cy, 11, { w: 1, fill: [1, 1, 1] }); c.line(cx - 11, cy, cx + 11, cy, { w: 0.6 }); c.text('A', cx, cy - 2.5, 8.5, { bold: true, align: 'center' }); c.text(String(opt.cutSheet || 2), cx, cy + 8.5, 7, { align: 'center' }); }
   }
+  if (opt.callouts && opt.callouts.length) planCallouts(c, g, P, box, opt.callouts);
+  if (opt.zoneW > 0) c.text(`ROOF ZONES: ZONE 2 PERIMETER IS ${opt.zoneW}' WIDE; ZONE 3 CORNERS ARE ${opt.zoneW}'x${opt.zoneW}' (TYP.). SEE ROOF ZONE ATTACHMENT.`, ox + 0.45 * IN, oy + g.h * k + 0.42 * IN, 8, { bold: true });
   // dimensions: overall
   const dimY = oy - 0.35 * IN; const x1 = ox, x2 = ox + g.w * k;
   c.line(x1, dimY, x2, dimY, { w: 0.5 }); [x1, x2].forEach(x => { c.line(x, dimY - 5, x, dimY + 5, { w: 0.5 }); c.line(x - 3, dimY + 3, x + 3, dimY - 3, { w: 0.9 }); });
@@ -460,7 +472,7 @@ function drawPlan(c, g, box, opt) {
   c.text(fmtFtIn(g.h), dimX - 4, (y1 + y2) / 2, 9, { align: 'center', rot: 90 });
   // title + graphic scale
   const ty = Math.min(box.y + box.h - 0.35 * IN, oy + g.h * k + 0.75 * IN);
-  titleMark(c, box.x + box.w * 0.55, ty, 'Roof Plan', `${sc[1]} = 1'-0"`, { size: 22 });
+  titleMark(c, box.x + box.w * 0.55, ty, opt.title || 'Roof Plan', `${sc[1]} = 1'-0"`, { size: 22 });
   const bx = box.x + box.w * 0.55 + 2.6 * IN, by = ty + 8, step = (sc[0] >= 1 / 8 ? 4 : 8) * k; // 4' or 8' ticks
   for (let i = 0; i < 4; i++) c.rect(bx + i * step, by, step, 5, { w: 0.5, fill: i % 2 ? [1, 1, 1] : [0, 0, 0] });
   [0, 1, 2, 4].forEach(i => c.text(String(i * step / k) + "'", bx + i * step, by + 15, 7, { align: 'center' }));
@@ -478,8 +490,19 @@ function drawItem(c, it, P, k) {
   else if (it.type === 'note') c.text(it.text || '', x, y, 9);
 }
 
+// layer text in shop-drawing style: upper case with board size and attachment, e.g. '1/2" ... COVER BOARD (4'x4' BOARDS)- ADHERED WITH FLEXIBLE FAST ADHESIVE'
+function shopText(t, lay) {
+  let s = String(t || '');
+  const l = (lay.L || []).find(x => x.t === t);
+  if (l && l.k === 'board' && l.att) {
+    const a = cleanTM(l.att); s = s.replace(/\s*\(4x8 boards\)/i, '') + (/4'\s*x\s*4'/i.test(a) ? " (4'x4' BOARDS)" : /4'\s*x\s*8'/i.test(a) ? " (4'x8' BOARDS)" : '');
+    const m = a.match(/(mechanically fastened|loose laid|adhered with\s+[^,;]*?)(?:\s+at\s+\d|,|;|\.|$)/i); if (m) s += '- ' + m[1].replace(/mechanically/i, 'mech.');
+  }
+  if (l && l.k === 'membrane' && lay.memText) { const m = lay.memText.match(/(adhered|mechanically (?:fastened|attached)|induction welded|ballasted)(?:\s+with\s+([^,;.]*?))?(?:\s+at\s+\d|,|;|\.|$)/i); if (m) s += '- ' + (m[1] + (m[2] && !(lay.L || []).some(x => x.k === 'adhesive') ? ' with ' + m[2] : '')).replace(/mechanically/i, 'mech.'); }
+  return s.replace(/\s+-\s+/g, '- ').toUpperCase().replace(/(\d')X(\d')/g, '$1x$2');
+}
 // stepped roof assembly section (NTS) with callouts
-function drawAssembly(c, lay, box) {
+function drawAssembly(c, lay, box, ao = {}) {
   const L = lay.L.filter(l => l.k !== 'fastener' && l.k !== 'adhesive');
   const fas = lay.L.find(l => l.k === 'fastener');
   const iMem = lay.L.findIndex(l => l.k === 'membrane'), iBoard = lay.L.findIndex(l => l.k === 'board');
@@ -487,7 +510,7 @@ function drawAssembly(c, lay, box) {
   const bAdh = iBoard >= 0 && lay.L[iBoard + 1] && lay.L[iBoard + 1].k === 'adhesive' ? lay.L[iBoard + 1] : null;
   const visH = l => ({ membrane: 9, board: 16, insul: 40, taper: 34, vb: 6, deck: 30 }[l.k] || 14);
   const order = [...L].reverse(); // bottom up
-  const x0 = box.x, wTot = box.w * 0.52, yBase = box.y + box.h - 0.55 * IN, n = order.length;
+  const x0 = box.x, wTot = box.w * (box.w < 12 * IN ? 0.36 : 0.52), yBase = box.y + box.h - 0.55 * IN, n = order.length;
   const step = n > 1 ? wTot * 0.55 / (n - 1) : 0;
   let y = yBase; const rows = [];
   order.forEach((l, i) => {
@@ -522,8 +545,15 @@ function drawAssembly(c, lay, box) {
   }
   if (fas && !bRow && fRow) call.splice(1, 0, { t: fas.t, x: fx, y: fy });
   const tx = x0 + wTot + 0.9 * IN, top0 = Math.max(box.y + 0.15 * IN, y - 0.5 * IN), gap = Math.min(17, (yBase - top0 - 10) / Math.max(1, call.length));
-  call.forEach((cl, i) => { const ty = top0 + i * gap + 6; c.line(cl.x, cl.y, tx - 36, ty - 3, { w: 0.45 }); c.line(tx - 36, ty - 3, tx - 4, ty - 3, { w: 0.45 }); c.circle(cl.x, cl.y, 1.4, { fill: [1, 1, 1], w: 0.6 }); c.text(cl.t, tx, ty, 8.5); });
-  titleMark(c, x0 + wTot * 0.15, box.y + box.h - 0.05 * IN, 'Roof Assembly', 'N.T.S.', { size: 18 });
+  const availW = box.x + box.w - tx - 4, up = t => shopText(t, lay);
+  const fs = Math.max(5, Math.min(8.5, ...call.map(cl => 8.5 * availW / Math.max(1, c.width(up(cl.t), 8.5)))));
+  call.forEach((cl, i) => { const ty = top0 + i * gap + 6; c.line(cl.x, cl.y, tx - 36, ty - 3, { w: 0.45 }); c.line(tx - 36, ty - 3, tx - 4, ty - 3, { w: 0.45 }); c.circle(cl.x, cl.y, 1.4, { fill: [1, 1, 1], w: 0.6 }); c.text(up(cl.t), tx, ty, fs); });
+  // * attachment notes under the callouts, as on distributor shop drawings
+  let ny = top0 + call.length * gap + 10;
+  for (const n of ao.notes || []) { if (ny > yBase - 4) break; ny = c.wrap(n, tx, ny, Math.min(fs, 7.5), availW, { bold: true }) + 3; }
+  titleMark(c, x0 + wTot * 0.15, box.y + box.h - 0.05 * IN - (ao.sub ? 12 : 0), ao.title || 'Roof Assembly', 'N.T.S.', { size: ao.size || 18 });
+  if (ao.tag) { const sx = x0 + wTot * 0.15 - 0.95 * IN, sy = box.y + box.h - 0.05 * IN - 34; c.rect(sx, sy, 0.5 * IN, 0.5 * IN, { w: 0.8, fill: [1, 1, 1] }); if (ao.hatch) hatchAsm(c, [[sx, sy], [sx + 36, sy], [sx + 36, sy + 36], [sx, sy + 36]], ao.tag); hexTag(c, sx + 18, sy + 52, ao.tag, 10); }
+  if (ao.sub) c.text(ao.sub, x0 + wTot * 0.15, box.y + box.h - 0.05 * IN + 17, 8, { bold: true });
 }
 
 // tapered cross-section: drain → high edge, horizontal to scale, vertical exaggerated
@@ -652,7 +682,199 @@ function drawBeads(c, sp, box, txt) {
   titleMark(c, box.x + 0.1 * IN, box.y + box.h - 0.15 * IN, 'Membrane Adhesive', 'N.T.S.', { size: 15 });
 }
 
-/* opts: { geo (feet), lay, cut, info, details:[{bytes,label}], slope:'1/4"', slopeIn, minTaper } */
+
+/* ---------- 7. roof zones, shop notes, detail callouts (learned from distributor shop drawings) ---------- */
+const ZN = ['field', 'perim', 'corner'];
+const ZONE_FILL = { field: [1, 1, 1], perim: [0.86, 0.86, 0.86], corner: [0.68, 0.68, 0.68] };
+const ZONE_NAME = { field: 'Zone 1 - field', perim: 'Zone 2 - perimeter', corner: 'Zone 3 - corners' };
+// one letter line -> fasteners per board or bead spacing in each zone
+function zoneParse(v) {
+  const s = cleanTM(v).replace(/[”″“]/g, '"').replace(/[’‘]/g, "'");
+  const kind = /bead/i.test(s) && /on center|o\.\s?c/i.test(s) ? 'bead' : /fastener/i.test(s) && /mechanically|fastened|attached/i.test(s) ? 'fast' : '';
+  if (!kind) return null;
+  const nums = [], re = /(\d+(?:\.\d+)?)/g; let m;
+  while ((m = re.exec(s))) {
+    const before = s.slice(Math.max(0, m.index - 1), m.index), after = s.slice(re.lastIndex, re.lastIndex + 40);
+    if (/[x'.\/\d-]/i.test(before) || /^\s*(?:'|x\b|x\d|\/|-?\s*psi|-?\s*mil\b|\s*layers?)/i.test(after)) continue;
+    if (kind === 'fast') { if (/^\s*(?:"|-?inch)/i.test(after) || !/^\s*(?:carlisle|[a-z\-™ ]*fasteners?|per\b|in\b|at\b)/i.test(after)) continue; }
+    else if (!/^\s*(?:"|-?inch(?:es)?)\s*(?:on center|o\.\s?c)/i.test(after)) continue;
+    nums.push({ n: +m[1], i: m.index });
+  }
+  if (!nums.length) return null;
+  const out = { field: 0, perim: 0, corner: 0 };
+  nums.forEach((x, k) => {
+    const sc = s.slice(x.i, k + 1 < nums.length ? nums[k + 1].i : s.length).toLowerCase();
+    const all = /all (?:roof )?zones|throughout|field,? perimeter,? and corners?/.test(sc);
+    const f = /field/.test(sc), p = /perimeter/.test(sc), c = /corner/.test(sc);
+    if (all || (!f && !p && !c)) { ZN.forEach(z => { if (all || !out[z]) out[z] = x.n; }); return; }
+    if (f) out.field = x.n; if (p) out.perim = x.n; if (c) out.corner = x.n;
+  });
+  if (!out.field) out.field = out.perim || out.corner; if (!out.perim) out.perim = out.field; if (!out.corner) out.corner = out.perim;
+  return Object.assign({ kind }, out);
+}
+function prodName(label, v) {
+  if (/^membrane/i.test(label)) return 'membrane';
+  let n = cleanTM(v).split(/:|\[|\(|\s+(?:mechanically|adhered|loose|attached|fully|installed|set)\b/i)[0];
+  n = n.replace(/^(?:two|three|\d)\s+layers?\s+of\s+/i, '').replace(/^[\d.\/\s"”-]+(?:thick)?\s*/i, '').replace(/\b\d+-?\s*PSI\b\s*/i, '').replace(/polyisocyanurate/i, 'polyiso').trim();
+  return n || label;
+}
+function zonesOf(lay, raw, perimW) {
+  const rows = []; let w = 0;
+  for (const f of (lay && lay.fields) || []) {
+    if (!/^(membrane|cover|insulation|recover|base|substrate board|thermal)/i.test(f.label)) continue;
+    const v = cleanTM(f.value).replace(/[’‘]/g, "'");
+    const wm = v.match(/(\d+(?:\.\d+)?)\s*(?:'|ft\.?|foot|feet)\s*(?:wide\s*)?perimeter/i); if (wm) w = Math.max(w, +wm[1]);
+    const z = zoneParse(v); if (!z) continue;
+    const fm = v.match(/(?:Carlisle\s+)?([A-Za-z\-™ ]*?fasteners?)\s+and\s+([\d.\/"” ]*[^,.;]*?plates?)/i);
+    const am = v.match(/(?:adhered|set|attached)\s+(?:with|in|using)\s+([^,;]*?)\s+(?:at|in)\s+\d/i);
+    rows.push(Object.assign(z, { label: f.label, prod: prodName(f.label, v), board: /4'\s*x\s*4'/i.test(v) ? "4'x4'" : "4'x8'", fast: fm ? `Carlisle ${fm[1].trim().replace(/^Carlisle\s*/i, '').trim()} and ${fm[2].trim()}` : 'Carlisle fasteners and plates', adh: am ? am[1].trim() : 'Flexible FAST Adhesive' }));
+  }
+  const differs = rows.some(r => r.field !== r.perim || r.perim !== r.corner);
+  const width = +perimW || w || (differs ? 8 : 0);
+  const R = String(raw || '').replace(/\s+/g, ' ');
+  const up = R.match(/(\d+(?:\.\d+)?)\s*-?\s*PSF\s+uplift/i) || R.match(/allowance of\s+(\d+(?:\.\d+)?)\s*-?\s*PSF/i);
+  const pr = R.match(/Zone 1\s*\[?Field\]?\s*=\s*[^;]+;[^;]+;\s*Zone 3[^=]*=\s*-?[\d.]+\s*PSF/i);
+  return { rows, differs, perimW: width, perimFromLetter: !!w && !perimW, uplift: up ? up[1] : '', pressures: pr ? pr[0] : '' };
+}
+function deckWord(lay) { const d = (lay.L || []).find(l => l.k === 'deck'); return !d ? '' : d.steel ? 'steel ' : d.concrete ? (/gypsum/i.test(d.t) ? 'gypsum ' : 'concrete ') : d.wood ? 'wood ' : ''; }
+// "*MECH. FASTEN THE ..." style notes, like the attachment notes on distributor shop drawings
+function shopNotes(lay, Z) {
+  const out = [], W = Z.perimW, dk = deckWord(lay);
+  for (const r of Z.rows) {
+    const P = r.prod.toUpperCase(), same = r.field === r.perim && r.perim === r.corner, cornerSame = r.corner === r.perim;
+    if (r.kind === 'fast') {
+      const z = same ? `${r.field} PER ${r.board} BOARD IN ALL ROOF ZONES`
+        : `${r.field} PER ${r.board} BOARD IN THE FIELD, ${r.perim} PER BOARD IN ${cornerSame ? `A ${W}' WIDE PERIMETER/CORNER ZONE` : `THE ${W}' WIDE PERIMETER, & ${r.corner} PER BOARD IN THE ${W}'x${W}' CORNERS`}`;
+      out.push(`*MECH. FASTEN THE ${P} TO THE ${dk.toUpperCase()}ROOF DECK WITH ${r.fast.toUpperCase()} AT ${z}`);
+    } else {
+      const z = same ? `${r.field}" O.C. IN ALL ROOF ZONES` : `${r.field}" O.C. IN THE FIELD & ${r.perim}" O.C. IN ${cornerSame ? `A ${W}' WIDE PERIMETER/CORNER ZONE` : `THE ${W}' WIDE PERIMETER & ${r.corner}" O.C. IN THE CORNERS`}`;
+      out.push(`*ADHERE THE ${P} WITH ${r.adh.toUpperCase()} BEADS SPACED AT ${z}`);
+    }
+  }
+  if (Z.uplift) out.push(`*ASSEMBLY TESTED PER ANSI/FM 4474 FOR A ${Z.uplift} PSF UPLIFT RATING`);
+  if (Z.pressures) out.push('*DESIGN PRESSURES: ' + Z.pressures.toUpperCase());
+  return out;
+}
+// perimeter band and corner squares of a roof area (feet)
+function zoneGeom(poly, w) {
+  const n = poly.length, s = Math.sign(area(poly)) || 1, U = (a, b) => { const L = dist(a, b) || 1; return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+  const inner = [];
+  for (let i = 0; i < n; i++) {
+    const a = poly[(i - 1 + n) % n], b = poly[i], c = poly[(i + 1) % n], u1 = U(a, b), u2 = U(b, c);
+    const n1 = [-u1[1] * s, u1[0] * s], n2 = [-u2[1] * s, u2[0] * s];
+    const p1 = [b[0] + n1[0] * w, b[1] + n1[1] * w], p2 = [b[0] + n2[0] * w, b[1] + n2[1] * w];
+    const den = u1[0] * u2[1] - u1[1] * u2[0];
+    if (Math.abs(den) < 1e-6) { inner.push(p1); continue; }
+    const t = ((p2[0] - p1[0]) * u2[1] - (p2[1] - p1[1]) * u2[0]) / den; inner.push([p1[0] + u1[0] * t, p1[1] + u1[1] * t]);
+  }
+  const ok = Math.sign(area(inner)) === s && Math.abs(area(inner)) > 0.05 * Math.abs(area(poly)) && inner.every(p => inPoly(p, poly));
+  const corners = [];
+  for (let i = 0; i < n; i++) {
+    const a = poly[(i - 1 + n) % n], b = poly[i], c = poly[(i + 1) % n], la = dist(a, b), lc = dist(b, c); if (la < 1 || lc < 1) continue;
+    const u1 = U(a, b), u2 = U(b, c), cr = u1[0] * u2[1] - u1[1] * u2[0];
+    if (cr * s < 0.3) continue; // convex corners only
+    const wa = Math.min(w, la), wc = Math.min(w, lc);
+    corners.push([b, [b[0] + u2[0] * wc, b[1] + u2[1] * wc], [b[0] + u2[0] * wc - u1[0] * wa, b[1] + u2[1] * wc - u1[1] * wa], [b[0] - u1[0] * wa, b[1] - u1[1] * wa]]);
+  }
+  return { inner: ok ? inner : null, corners };
+}
+function drawZones(c, g, P, w) {
+  for (const q of g.polys) {
+    const z = zoneGeom(q, w);
+    c.poly(q.map(P), { fill: ZONE_FILL.perim, noStroke: true });
+    if (z.inner) { c.poly(z.inner.map(P), { fill: [1, 1, 1], noStroke: true }); c.poly(z.inner.map(P), { w: 0.5, dash: [6, 3], c: [0.35, 0.35, 0.35] }); }
+    for (const k of z.corners) c.poly(k.map(P), { fill: ZONE_FILL.corner, w: 0.4, c: [0.35, 0.35, 0.35] });
+  }
+}
+const W2 = four => four ? 48 : 96;
+function miniBoard(c, x, y, wpt, r, val) {
+  const four = r.board === "4'x4'", bw = four ? wpt * 0.5 : wpt, bh = wpt * 0.5, f = bh / 48;
+  c.rect(x, y, bw, bh, { w: 0.8, fill: [1, 1, 1] });
+  if (r.kind === 'fast') {
+    const n = val, grid = { 4: [2, 2], 5: [2, 3], 6: [2, 3], 8: [2, 4], 9: [3, 3], 10: [2, 5], 12: [3, 4], 16: [4, 4], 18: [3, 6], 20: [4, 5], 24: [4, 6], 32: [4, 8] }[n] || [Math.min(4, Math.ceil(Math.sqrt(n / 2))), Math.ceil(n / Math.min(4, Math.ceil(Math.sqrt(n / 2))))];
+    const [rr, cc] = grid; let k = 0;
+    for (let j = 0; j < rr; j++) for (let i = 0; i < cc; i++) if (k++ < n) { const fx = cc === 1 ? 0.5 : (6 + i * ((four ? 48 : 96) - 12) / (cc - 1)) / (four ? 48 : 96), fy = rr === 1 ? 0.5 : (6 + j * 36 / (rr - 1)) / 48; c.circle(x + fx * bw, y + fy * bh, Math.max(1.6, bh / 22), { w: 0.6 }); }
+    // dimension ticks along the top (6" from the edge, then even spacing), like the shop drawings
+    const cols = [...new Set(Array.from({ length: cc }, (_, i) => cc === 1 ? (four ? 24 : 48) : 6 + i * ((four ? 48 : 96) - 12) / (cc - 1)))], W = four ? 48 : 96, xs = [0, ...cols, W];
+    for (let i = 0; i + 1 < xs.length; i++) { const a = x + xs[i] / W * bw, b = x + xs[i + 1] / W * bw; c.line(a, y - 6, b, y - 6, { w: 0.35 }); c.line(a - 2, y - 4, a + 2, y - 8, { w: 0.6 }); if (bw > 70) c.text(Math.round(xs[i + 1] - xs[i]) + '"', (a + b) / 2, y - 8, 5.5, { align: 'center' }); }
+    c.line(x + bw - 2, y - 4, x + bw + 2, y - 8, { w: 0.6 });
+  } else {
+    const pts = []; let dir = 1; for (let yy = val / 2; yy < 48; yy += val) { const a = dir > 0 ? [3, W2(four) - 3] : [W2(four) - 3, 3]; pts.push([x + a[0] / W2(four) * bw, y + yy * f], [x + a[1] / W2(four) * bw, y + yy * f]); dir = -dir; }
+    for (let i = 0; i + 1 < pts.length; i++) c.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], { w: 1.3, c: [0.8, 0.1, 0.75] });
+    for (let yy = 0; yy + val / 2 < 48; yy += val) { const ya = y + (yy === 0 ? 0 : yy - val / 2) * f, yb = y + Math.min(48, yy + val / 2) * f; c.line(x - 6, ya, x - 6, yb, { w: 0.35 }); c.line(x - 8, ya + 2, x - 4, ya - 2, { w: 0.6 }); if (bh > 50) c.text((yy === 0 ? val / 2 : val) + '"', x - 8, (ya + yb) / 2 + 2, 5.5, { align: 'right' }); }
+  }
+  return bw;
+}
+function drawZoneLegend(c, Z, box) {
+  c.text('ROOF ZONE ATTACHMENT', box.x, box.y + 14, 13, { bold: true }); c.line(box.x, box.y + 18, box.x + 2.6 * IN, box.y + 18, { w: 1.2 });
+  const zs = Z.differs ? ZN : ['field'], cw = box.w / zs.length, top = box.y + 34, rows = Z.rows;
+  zs.forEach((z, i) => {
+    const x = box.x + i * cw;
+    c.rect(x, top, 16, 12, { w: 0.6, fill: Z.differs ? ZONE_FILL[z] : [1, 1, 1] });
+    c.text(Z.differs ? ZONE_NAME[z].toUpperCase() + (z === 'perim' ? ` (${Z.perimW}' WIDE)` : z === 'corner' ? ` (${Z.perimW}'x${Z.perimW}')` : '') : 'ALL ROOF ZONES', x + 22, top + 10, 8.5, { bold: true });
+    const rh = Math.min((box.h - 60) / Math.max(1, rows.length), cw * 0.36 + 30), bw = Math.min(cw * 0.55, (rh - 28) * 2);
+    rows.forEach((r, j) => {
+      const y = top + 24 + j * rh, v = r[z];
+      miniBoard(c, x + 16, y + 6, bw, r, v);
+      const tx = x + 16 + bw, mw = cw - bw - 24;
+      let e = c.wrap(r.kind === 'fast' ? `${v} FASTENERS PER ${r.board} BOARD` : `${v}" O.C. BEAD SPACING`, tx, y + 10, 8, mw, { bold: true });
+      c.wrap(r.prod.toUpperCase() + (r.kind === 'bead' ? ` (${r.board} BOARDS)` : ''), tx, e, 7, mw, { c: [0.25, 0.25, 0.25] });
+    });
+  });
+}
+// membrane sheet layout: seams every (sheet width - lap); half sheets in the perimeter zone along the long sides
+function sheetWidthOf(lay) { const t = String((lay && lay.memText) || '').replace(/[’']/g, "'"); const m = t.match(/(\d+(?:\.\d+)?)\s*'\s*(?:-\s*0"?\s*)?(?:wide)?\s*(?:membrane\s*)?(?:sheets?|rolls?)/i); return m ? +m[1] : 0; }
+function drawSeams(c, g, P, k, o) {
+  const W = o.width || 10, lap = 0.5, step = W - lap, perim = o.perimW || 0, vert = o.dir === 'v';
+  const all = g.polys.flat(), lo = Math.min(...all.map(p => vert ? p[0] : p[1])), hi = Math.max(...all.map(p => vert ? p[0] : p[1]));
+  const pos = []; let v = lo;
+  while (v < hi - 0.5) { const inPer = perim && (v - lo < perim || hi - v < perim); v += inPer ? step / 2 : step; if (v < hi - 0.5) pos.push(v); }
+  const polysS = g.polys.map(q => q.map(p => vert ? [p[1], p[0]] : p));
+  for (const t of pos) for (const qs of polysS) { const xs = scanX([qs], t); for (let i = 0; i + 1 < xs.length; i += 2) { const A = P(vert ? [t, xs[i]] : [xs[i], t]), B = P(vert ? [t, xs[i + 1]] : [xs[i + 1], t]); c.line(A[0], A[1], B[0], B[1], { w: 0.9, c: [0.1, 0.25, 0.85] }); } }
+  if (perim) for (const q of g.polys) { const z = zoneGeom(q, perim); if (z.inner) { c.poly(z.inner.map(P), { w: 0.6, dash: [5, 3], c: [0.8, 0.1, 0.75] }); } }
+  return pos.length;
+}
+// lines at an angle, clipped to a polygon (sheet coords)
+function scanX(polys, y) { const xs = []; for (const q of polys) for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); } return xs.sort((p, q) => p - q); }
+function hatchPoly(c, pts, ang, gap, o = {}) {
+  const ca = Math.cos(ang), sa = Math.sin(ang), R = p => [p[0] * ca + p[1] * sa, -p[0] * sa + p[1] * ca], B = p => [p[0] * ca - p[1] * sa, p[0] * sa + p[1] * ca];
+  const q = pts.map(R), ys = q.map(p => p[1]);
+  for (let y = Math.min(...ys) + gap / 2; y < Math.max(...ys); y += gap) { const xs = scanX([q], y); for (let i = 0; i + 1 < xs.length; i += 2) { const A = B([xs[i], y]), Bp = B([xs[i + 1], y]); c.line(A[0], A[1], Bp[0], Bp[1], { w: o.w ?? 0.35, c: o.c, dash: o.dash }); } }
+}
+const ASM_HATCH = [null, [[Math.PI / 4, 9]], [[Math.PI / 4, 9], [-Math.PI / 4, 9]], [[0, 6, [1, 4]]], [[-Math.PI / 4, 6]], [[Math.PI / 2, 7]]];
+function hatchAsm(c, pts, n) { for (const [a, g, d] of ASM_HATCH[n] || ASM_HATCH[1]) hatchPoly(c, pts, a, g, { w: 0.4, c: [0.3, 0.3, 0.3], dash: d }); }
+function labelPoint(q) {
+  let cx = 0, cy = 0; q.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= q.length; cy /= q.length; if (inPoly([cx, cy], q)) return [cx, cy];
+  const ys = q.map(p => p[1]), y = (Math.min(...ys) + Math.max(...ys)) / 2, xs = scanX([q], y); let best = null;
+  for (let i = 0; i + 1 < xs.length; i += 2) if (!best || xs[i + 1] - xs[i] > best[1] - best[0]) best = [xs[i], xs[i + 1]];
+  return best ? [(best[0] + best[1]) / 2, y] : [cx, cy];
+}
+function hexTag(c, x, y, n, r = 11) { const pts = []; for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; pts.push([x + r * Math.cos(a), y + r * Math.sin(a)]); } c.poly(pts, { w: 1, fill: [1, 1, 1] }); c.text(String(n), x, y + r * 0.35, r * 0.95, { bold: true, align: 'center' }); }
+function detCode(label) { const m = String(label || '').match(/^([A-Z]{1,3}-\d+[A-Z]?(?:\.\d+[A-Z]?)?)/); return m ? m[1] : ''; }
+function bubble(c, x, y, num, sheet, r = 12) { c.circle(x, y, r, { w: 1, fill: [1, 1, 1] }); c.line(x - r, y, x + r, y, { w: 0.6 }); c.text(String(num), x, y - 3, r * 0.75, { bold: true, align: 'center' }); c.text(String(sheet), x, y + r * 0.72, r * 0.58, { align: 'center' }); }
+// detail callouts on the plan: one per kind of item, pointing at the first one
+function planCallouts(c, g, P, box, calls) {
+  const used = [];
+  const target = f => { if (f === 'drain') { const d = g.drains.find(d => !d.scupper); return d && d.at; } if (f === 'scupper') { const d = g.drains.find(d => d.scupper); return d && d.at; }
+    const it = (g.items || []).find(i => f === 'pipe' ? i.type === 'pipe' : f === 'curb' ? (i.type === 'curb' || i.type === 'hatch') : f === 'pocket' ? i.type === 'pocket' : false); return it && (it.type === 'pipe' ? [it.x, it.y] : [it.x + it.w / 2, it.y + it.h / 2]); };
+  const NAME = { drain: 'DRAIN', scupper: 'SCUPPER', pipe: 'PIPE', curb: 'CURB', pocket: 'SEALANT POCKET' };
+  for (const cl of calls) {
+    const t = target(cl.feat); if (!t) continue;
+    const [tx, ty] = P(t); let bx = tx + 0.75 * IN, by = ty - 0.7 * IN;
+    if (bx + 1.1 * IN > box.x + box.w) bx = tx - 0.75 * IN; if (by < box.y + 16) by = ty + 0.7 * IN;
+    while (used.some(u => Math.hypot(u[0] - bx, u[1] - by) < 0.55 * IN)) by += 0.5 * IN;
+    used.push([bx, by]);
+    const L = Math.hypot(tx - bx, ty - by) || 1; c.line(bx + (tx - bx) / L * 12, by + (ty - by) / L * 12, tx, ty, { w: 0.5 }); c.circle(tx, ty, 1.5, { fill: [0, 0, 0], noStroke: true });
+    bubble(c, bx, by, cl.num, cl.sheet);
+    const left = bx < tx; c.text(cl.code ? cl.code + ' TYP.' : 'TYP.', bx + (left ? -16 : 16), by - 1, 7.5, { bold: true, align: left ? 'right' : 'left' }); c.text(NAME[cl.feat] || '', bx + (left ? -16 : 16), by + 8, 6.5, { align: left ? 'right' : 'left' });
+  }
+}
+function detailCell(c, d, x, y, w, h) { // title strip under each detail: bubble + Carlisle detail name
+  if (!d || d.i) return; const by = y + h - 15; bubble(c, x + 18, by, d.num, d.sheet, 11);
+  c.text(String(d.label || '').toUpperCase().slice(0, 60), x + 36, by - 1, 8, { bold: true }); c.text('N.T.S.', x + 36, by + 9, 6.5);
+}
+
+/* opts: { geo (feet), lay, lays:[{lay,title}], raw (letter text), perimW, zones, cut, info, details:[{bytes,label,feat}], slope:'1/4"', slopeIn, minTaper } */
 async function buildSet(PDFLib, o) {
   const { PDFDocument, StandardFonts } = PDFLib;
   const pdf = await PDFDocument.create(); const fonts = { r: await pdf.embedFont(StandardFonts.Helvetica), b: await pdf.embedFont(StandardFonts.HelveticaBold) };
@@ -660,15 +882,22 @@ async function buildSet(PDFLib, o) {
   // details: pack into cells, 4 per row
   const detPages = [];
   for (const d of o.details || []) {
-    try { const src = await PDFDocument.load(d.bytes, { ignoreEncryption: true }); const n = Math.min(src.getPageCount(), d.maxPages || 3); for (let i = 0; i < n; i++) detPages.push({ src, i, label: d.label }); } catch (e) { (o.report || []).push('Could not read detail ' + (d.label || '')); }
+    try { const src = await PDFDocument.load(d.bytes, { ignoreEncryption: true }); const n = Math.min(src.getPageCount(), d.maxPages || 3); for (let i = 0; i < n; i++) detPages.push({ src, i, label: d.label, feat: d.feat }); } catch (e) { (o.report || []).push('Could not read detail ' + (d.label || '')); }
   }
-  const per2 = 8, perN = 12; // sheet 2 has 2 rows of details + a drawn row; later sheets 3 rows
+  const per2 = 8, perN = 6; // sheet 2 has 2 rows of details + a drawn row; later sheets 3 rows
+  const Z = o.lay ? zonesOf(o.lay, o.raw, o.perimW) : { rows: [], differs: false, perimW: 0 };
+  const zoneW = o.lay && (o.zones === true || (o.zones !== false && Z.differs)) ? Z.perimW || 8 : 0;
+  const numberDets = (from, to, sheetNo) => { let k = 0; detPages.slice(from, to).forEach(d => { if (d.i === 0) k++; d.num = k; d.sheet = 'A' + sheetNo; }); };
+  const callsOf = () => { const out = [], seen = new Set(); for (const d of detPages) if (d.i === 0 && d.feat && !seen.has(d.feat) && /^(drain|scupper|pipe|curb|pocket)$/.test(d.feat)) { seen.add(d.feat); out.push({ feat: d.feat, num: d.num, sheet: d.sheet, code: detCode(d.label) }); } return out; };
+  o = Object.assign({}, o, { Z, zoneW, info: Object.assign({}, o.info, { zones: zoneW > 0 }) });
   // small roof and up to 8 detail pages: everything on one sheet (plan, assembly, tapered section | details)
   const tbW = 3.1 * IN, gw0 = W - 72 - tbW - 36, colW = gw0 * 0.42;
   const fitsSmall = o.geo && SCALES.some(([v]) => v >= 1 / 8 && o.geo.w * v * IN + 1.2 * IN < colW && o.geo.h * v * IN + 1.6 * IN < (Hh - 72) * 0.5);
-  if (o.layout !== 'full' && detPages.length <= 8 && fitsSmall) return oneSheet(pdf, PDFLib, fonts, o, detPages, W, Hh);
+  const shl = o.lay && (o.sheetLayout === true || (o.sheetLayout !== false && /mechanically (?:fastened|attached)|induction|rhinobond/i.test(o.lay.memText || '')));
+  if (o.layout !== 'full' && !shl && detPages.length <= 8 && fitsSmall) { numberDets(0, 8, 1); return oneSheet(pdf, PDFLib, fonts, Object.assign(o, { callouts: callsOf() }), detPages, W, Hh); }
   const extra = Math.max(0, Math.ceil((detPages.length - per2) / perN));
-  const sheets = 2 + extra;
+  const sheets = 2 + extra + (shl ? 1 : 0);
+  numberDets(0, per2, 2); for (let s2 = 0; s2 < extra; s2++) numberDets(per2 + s2 * perN, per2 + (s2 + 1) * perN, 3 + s2);
   const info = { ...o.info };
   if (info.logo && !info.logoImg) { try { const b = info.logo instanceof Uint8Array ? info.logo : new Uint8Array(info.logo); info.logoImg = (b[0] === 0x89 ? await pdf.embedPng(b) : await pdf.embedJpg(b)); } catch (e) { (o.report || []).push('Could not read the logo image'); } }
   // sheet 1
@@ -676,9 +905,11 @@ async function buildSet(PDFLib, o) {
   sheetFrame(c, W, Hh); let tbx = titleBlock(c, info, 1, sheets, W, Hh);
   const area1 = { x: 0.9 * IN, y: 0.8 * IN, w: tbx - 0.9 * IN - 0.4 * IN, h: Hh - 1.6 * IN };
   const asmBox = { x: area1.x + area1.w * 0.33, y: area1.y, w: area1.w * 0.62, h: 5.4 * IN };
-  if (o.lay && o.lay.L.length) drawAssembly(c, o.lay, asmBox);
+  const lays = o.lays && o.lays.length > 1 ? o.lays.slice(0, 3) : null;
+  if (lays) lays.forEach((A, i) => { const bw = asmBox.w / lays.length; drawAssembly(c, A.lay, { x: asmBox.x + i * bw, y: asmBox.y, w: bw - 0.15 * IN, h: asmBox.h }, { tag: i + 1, hatch: true, title: `Roof Assembly ${i + 1}`, sub: String(A.title || '').replace(/^option\s*\d*[:.-]?\s*/i, '').slice(0, 40).toUpperCase(), size: 14, notes: shopNotes(A.lay, zonesOf(A.lay, o.raw, o.perimW)) }); });
+  else if (o.lay && o.lay.L.length) drawAssembly(c, o.lay, asmBox, { notes: shopNotes(o.lay, Z) });
   const planBox = { x: area1.x, y: area1.y + 5.9 * IN, w: area1.w, h: area1.h - 5.9 * IN };
-  const plan = drawPlan(c, o.geo, planBox, { slope: o.slope, cut: o.cut, scale: o.scale, cutSheet: 2 });
+  const plan = drawPlan(c, o.geo, planBox, { slope: o.slope, cut: o.cut, scale: o.scale, cutSheet: 2, zoneW, callouts: callsOf(), lays: lays ? lays.length : 1, asmTags: !!lays || undefined });
   // general notes (top-left)
   const notes = o.notes || defaultNotes(o);
   c.text('GENERAL NOTES', area1.x, area1.y + 10, 11, { bold: true }); c.line(area1.x, area1.y + 14, area1.x + 2.9 * IN, area1.y + 14, { w: 1 });
@@ -687,12 +918,13 @@ async function buildSet(PDFLib, o) {
   page = pdf.addPage([W, Hh]); c = ctx(PDFLib, pdf, page, fonts);
   sheetFrame(c, W, Hh); tbx = titleBlock(c, info, 2, sheets, W, Hh);
   const gx = 36, gw = tbx - 36, gy = 36, gh = Hh - 72;
-  const placeDetails = async (list, rows, rowH, y0) => {
-    const cw = gw / 4; let i = 0;
-    for (let r = 0; r < rows && i < list.length; r++) for (let col = 0; col < 4 && i < list.length; col++, i++) {
+  const placeDetails = async (list, rows, rowH, y0, cols = 4) => {
+    const cw = gw / cols; let i = 0;
+    for (let r = 0; r < rows && i < list.length; r++) for (let col = 0; col < cols && i < list.length; col++, i++) {
       const d = list[i], x = gx + col * cw, y = y0 + r * rowH; c.rect(x, y, cw, rowH, { w: 0.9 });
-      const [emb] = await pdf.embedPdf(d.src, [d.i]); const s = Math.min((cw - 16) / emb.width, (rowH - 16) / emb.height);
-      page.drawPage(emb, { x: x + (cw - emb.width * s) / 2, y: c.H - y - rowH + (rowH - emb.height * s) / 2, xScale: s, yScale: s });
+      const strip = d.i ? 0 : 30, [emb] = await pdf.embedPdf(d.src, [d.i]); const s = Math.min((cw - 16) / emb.width, (rowH - 16 - strip) / emb.height);
+      page.drawPage(emb, { x: x + (cw - emb.width * s) / 2, y: c.H - y - rowH + strip + (rowH - strip - emb.height * s) / 2, xScale: s, yScale: s });
+      detailCell(c, d, x, y, cw, rowH);
     }
   };
   const rowH = gh * 0.34;
@@ -700,13 +932,28 @@ async function buildSet(PDFLib, o) {
   const by = gy + 2 * rowH, bh = gh - 2 * rowH;
   c.rect(gx, by, gw / 2, bh, { w: 0.9 }); c.rect(gx + gw / 2, by, gw / 4, bh, { w: 0.9 }); c.rect(gx + gw * 0.75, by, gw / 4, bh, { w: 0.9 });
   if (o.lay) drawSection(c, o.lay, o.cut, { slopeIn: o.slopeIn, slopeTxt: o.slope, minTaper: o.minTaper, deckSlope: o.deckSlope ?? !o.lay.L.some(l => l.k === 'taper'), crickets: o.geo && o.geo.lines.length > 0 }, { x: gx + 10, y: by + 8, w: gw / 2 - 20, h: bh - 16 });
-  if (o.lay && o.lay.fastN) drawBoard(c, o.lay.fastN, { x: gx + gw / 2 + 8, y: by + 8, w: gw / 4 - 16, h: bh - 16 }); else c.text('Board attachment: see assembly letter', gx + gw / 2 + 20, by + 40, 9);
-  drawBeads(c, o.lay ? o.lay.bead : 0, { x: gx + gw * 0.75 + 8, y: by + 8, w: gw / 4 - 16, h: bh - 16 }, o.lay && o.lay.memText);
+  if (Z.rows.length) { c.rect(gx + gw / 2, by, gw / 2, bh, { w: 0.9, fill: [1, 1, 1] }); drawZoneLegend(c, Z, { x: gx + gw / 2 + 14, y: by + 10, w: gw / 2 - 28, h: bh - 20 }); }
+  else {
+    if (o.lay && o.lay.fastN) drawBoard(c, o.lay.fastN, { x: gx + gw / 2 + 8, y: by + 8, w: gw / 4 - 16, h: bh - 16 }); else c.text('Board attachment: see assembly letter', gx + gw / 2 + 20, by + 40, 9);
+    drawBeads(c, o.lay ? o.lay.bead : 0, { x: gx + gw * 0.75 + 8, y: by + 8, w: gw / 4 - 16, h: bh - 16 }, o.lay && o.lay.memText);
+  }
   // further detail sheets
   for (let s = 0; s < extra; s++) {
     page = pdf.addPage([W, Hh]); c = ctx(PDFLib, pdf, page, fonts);
     sheetFrame(c, W, Hh); tbx = titleBlock(c, info, 3 + s, sheets, W, Hh);
-    await placeDetails(detPages.slice(per2 + s * perN, per2 + (s + 1) * perN), 3, gh / 3, gy);
+    await placeDetails(detPages.slice(per2 + s * perN, per2 + (s + 1) * perN), 2, gh / 2, gy, 3);
+  }
+  if (shl) { // membrane sheet layout plan
+    page = pdf.addPage([W, Hh]); c = ctx(PDFLib, pdf, page, fonts);
+    sheetFrame(c, W, Hh); tbx = titleBlock(c, info, sheets, sheets, W, Hh);
+    const sw = +o.sheetWidth || sheetWidthOf(o.lay) || 10, pw = zoneW || Z.perimW || 0;
+    const box = { x: 0.9 * IN, y: 1.4 * IN, w: tbx - 1.3 * IN, h: Hh - 2.2 * IN };
+    drawPlan(c, o.geo, box, { scale: o.scale, zoneW: 0, layoutOnly: true, north: true, drainLabels: false, title: 'Sheet Layout Plan', seams: { width: sw, perimW: pw, dir: o.seamDir } });
+    const nt = [`MEMBRANE SHEETS ARE ${sw}' WIDE (SEAM LINES SHOWN IN BLUE, ${sw - 0.5}' COVERAGE WITH 6" LAPS). RUN SHEETS PERPENDICULAR TO THE STEEL DECK FLUTES.`,
+      pw ? `HALF-WIDTH SHEETS IN THE ${pw}' WIDE PERIMETER ZONE (DASHED MAGENTA LINE).` : 'PERIMETER HALF SHEETS PER CARLISLE SPECIFICATION FOR THE WARRANTY AND WIND SPEED.',
+      'MEMBRANE SECUREMENT IN THE SEAMS PER THE CARLISLE ASSEMBLY LETTER; SEE CARLISLE DETAILS MF-2A / MF-2B (SEAM FASTENING) OR RB-2 (RHINOBOND).',
+      'LAYOUT IS SCHEMATIC. INSTALLER MUST VERIFY DECK FLUTE DIRECTION AND FIELD DIMENSIONS BEFORE LAYING OUT SHEETS.'];
+    let yy = 0.95 * IN; c.text('SHEET LAYOUT NOTES', box.x, yy - 12, 11, { bold: true }); nt.forEach(n => { yy = c.wrap('*' + n, box.x, yy + 4, 8.5, box.w * 0.62, { bold: true }); });
   }
   pdf.setTitle(`${info.project || 'Roof'} - Shop drawings`); pdf.setCreator('Coastal Docs');
   return { bytes: await pdf.save(), sheets, scale: plan.sc[1] };
@@ -719,15 +966,16 @@ async function oneSheet(pdf, PDFLib, fonts, o, detPages, W, Hh) {
   const gx = 36, gw = tbx - 36, gy = 36, gh = Hh - 72, lw = gw * 0.42;
   const hPlan = gh * 0.5, hAsm = gh * 0.22, hSec = gh - hPlan - hAsm;
   [[gy, hPlan], [gy + hPlan, hAsm], [gy + hPlan + hAsm, hSec]].forEach(([y, h]) => c.rect(gx, y, lw, h, { w: 0.9 }));
-  const plan = drawPlan(c, o.geo, { x: gx + 0.75 * IN, y: gy + 0.55 * IN, w: lw - 1.1 * IN, h: hPlan - 0.7 * IN }, { slope: o.slope, cut: o.cut, scale: o.scale, cutSheet: 1, north: true });
-  if (o.lay && o.lay.L.length) drawAssembly(c, o.lay, { x: gx + 0.3 * IN, y: gy + hPlan + 0.1 * IN, w: lw - 0.5 * IN, h: hAsm - 0.15 * IN });
+  const plan = drawPlan(c, o.geo, { x: gx + 0.75 * IN, y: gy + 0.55 * IN, w: lw - 1.1 * IN, h: hPlan - 0.7 * IN }, { slope: o.slope, cut: o.cut, scale: o.scale, cutSheet: 1, north: true, zoneW: o.zoneW, callouts: o.callouts });
+  if (o.lay && o.lay.L.length) drawAssembly(c, o.lay, { x: gx + 0.3 * IN, y: gy + hPlan + 0.1 * IN, w: lw - 0.5 * IN, h: hAsm - 0.15 * IN }, { notes: shopNotes(o.lay, o.Z) });
   if (o.lay) drawSection(c, o.lay, o.cut, { slopeIn: o.slopeIn, slopeTxt: o.slope, minTaper: o.minTaper, deckSlope: o.deckSlope ?? !o.lay.L.some(l => l.k === 'taper'), crickets: o.geo && o.geo.lines.length > 0 }, { x: gx + 10, y: gy + hPlan + hAsm + 8, w: lw - 20, h: hSec - 16 });
   const dx = gx + lw, dw = gw - lw, cw = dw / 4, rh = gh / 2;
   for (let i = 0; i < 8; i++) {
     const x = dx + (i % 4) * cw, y = gy + Math.floor(i / 4) * rh; c.rect(x, y, cw, rh, { w: 0.9 });
     const d = detPages[i]; if (!d) continue;
-    const [emb] = await pdf.embedPdf(d.src, [d.i]); const s = Math.min((cw - 14) / emb.width, (rh - 14) / emb.height);
-    page.drawPage(emb, { x: x + (cw - emb.width * s) / 2, y: c.H - y - rh + (rh - emb.height * s) / 2, xScale: s, yScale: s });
+    const strip = d.i ? 0 : 30, [emb] = await pdf.embedPdf(d.src, [d.i]); const s = Math.min((cw - 14) / emb.width, (rh - 14 - strip) / emb.height);
+    page.drawPage(emb, { x: x + (cw - emb.width * s) / 2, y: c.H - y - rh + strip + (rh - strip - emb.height * s) / 2, xScale: s, yScale: s });
+    detailCell(c, d, x, y, cw, rh);
   }
   pdf.setTitle(`${info.project || 'Roof'} - Shop drawings`); pdf.setCreator('Coastal Docs');
   return { bytes: await pdf.save(), sheets: 1, scale: plan.sc[1] };
@@ -737,14 +985,14 @@ function defaultNotes(o) {
   return [
     `Roof system: ${I.system || 'per Carlisle assembly letter'}. Install per the Carlisle assembly letter dated ${I.letterDate || '(see letter)'} and current Carlisle specifications and details.`,
     `Tapered insulation layout per ${I.taperBy || 'the tapered insulation design'}; slope ${o.slope || '1/4"'} per foot typical. Crickets and saddles as shown.`,
-    'Contractor shall field verify all dimensions, drain locations and existing conditions before ordering materials.',
+    'Installer must verify all field dimensions, drain and scupper locations and product specifications for accuracy. Contractor is responsible for verification of all field conditions and compliance with building code issues.',
     'All edge metal, flashings and accessories shall be Carlisle-supplied where required for the specified warranty.',
     I.uplift ? 'Design uplift pressures: ' + I.uplift : 'Uplift: per assembly letter and project requirements.',
     'Walkway pads, equipment screens and penetrations shown are approximate; coordinate with architectural and MEP drawings.',
   ];
 }
 
-Object.assign(DRAW_X, { toFeet, sectionCut, layersOf, pickDetails, buildSet, inPoly, onEdge, SCALES, fmtFtIn });
+Object.assign(DRAW_X, { toFeet, sectionCut, layersOf, pickDetails, buildSet, inPoly, onEdge, SCALES, fmtFtIn, zonesOf, zoneParse, shopNotes, zoneGeom });
 
 const DRAW = Object.assign({ pagePaths, pageWords, readTapered, findScale, parseFt, area }, DRAW_X);
 if (typeof module !== 'undefined' && module.exports) module.exports = DRAW; else root.DRAW = DRAW;
