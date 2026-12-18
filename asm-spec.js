@@ -246,6 +246,32 @@ function roofSections(lines) {
   return { lines: keep, sections: [...found].map(([n, t]) => n + (t ? ' ' + t.replace(/\s*-\s*$/, '') : '')) };
 }
 
+// Code and insurer requirements and anything on top of the membrane
+function requirements(text) {
+  const t = text.split('\n').filter(l => !/NOTE TO SPECIFIER|Retain the|only if (the )?building is FM|Select required/i.test(l)).join('\n');
+  const r = {};
+  let fm = '';
+  for (const m of t.matchAll(/(?:FM|Factory Mutual|FMRC)[^.\n]{0,160}?\b(?:Class\s*)?(?:1|I)A?\s*-\s*(\d{2,3})\b/gi)) { const n = +m[1]; if (n >= 60 && n % 15 === 0) { fm = String(Math.max(n, +fm || 0)); } }
+  if (fm) r.fm = `FM Global Class 1-${fm} roof assembly (FM 4470), installed per the FM RoofNav listing.`;
+  const ul = /\bUL\b[^.\n]{0,60}?Class\s*(A|B|C)\b/i.exec(t) || /Class\s*(A|B|C)\b[^.\n]{0,40}\bUL\b/i.exec(t);
+  if (ul) r.ul = `UL 790 / ASTM E108 Class ${ul[1].toUpperCase()} fire rating${/slope/i.test(t.slice(ul.index, ul.index + 200)) ? ' for the slopes indicated' : ''}.`;
+  const num = s => s.replace(/^-?/, '-');
+  const up = [];
+  const zone = { field: 'Zone 1 (field)', perimeter: 'Zone 2 (perimeter)', corner: 'Zone 3 (corners)' };
+  for (const k of Object.keys(zone)) { const m = new RegExp(k + '[^.\\n:]{0,40}?:?\\s*(-?\\s?\\d{2,3}(?:\\.\\d+)?)\\s*(?:lbf\\s*\\/\\s*sq\\.?\\s*ft|psf|lb\\/ft)', 'i').exec(t); if (m) up.push(`${zone[k]} ${num(m[1].replace(/\s/g, ''))} psf`); }
+  if (!up.length) for (const m of t.matchAll(/Zone\s*(\d['’]?)\s*[=:]?\s*(-?\s?\d{2,3}(?:\.\d+)?)\s*(?:psf|lbf)/gi)) up.push(`Zone ${m[1]} ${num(m[2].replace(/\s/g, ''))} psf`);
+  if (up.length) r.uplift = up.join('; ') + '.';
+  else if (/ASCE[- ]?7[^.\n]{0,80}uplift|uplift[^.\n]{0,80}ASCE[- ]?7/i.test(t)) r.uplift = 'Per ASCE 7 for the building location and exposure (pressures not listed in the spec; get them from the engineer).';
+  const ob = [];
+  const has = re => { const m = re.exec(t); return m && !/remove|existing|ANSI|SPRI|only available|not (be )?(used|permitted)/i.test(t.slice(Math.max(0, m.index - 80), m.index + 40)); };
+  if (has(/vegetat(ive|ed) roof|green roof|garden roof|growing medium|planting medium|roof garden/i)) ob.push('Green roof (vegetated) system');
+  if (has(/\bpavers?\b(?! walkway)|paver pedestal|pedestal pavers?/i)) ob.push(/pedestal/i.test(t) ? 'Pavers on pedestals' : 'Pavers');
+  if (has(/synthetic turf|artificial turf|\bturf\b/i)) ob.push('Synthetic turf');
+  if (has(/(stone|river rock|gravel) ballast|ballast(ed)? (roof|system|assembly)|ballast(?:ed)? at \d+/i)) ob.push('Stone ballast');
+  if (ob.length) r.overburden = ob.join('; ') + ' over the membrane. Carlisle must review the overburden; a protection layer or root barrier may be required.';
+  return r;
+}
+
 function specToLetter(lines, fileName) {
   const all = lines;
   const man = roofSections(lines);
@@ -375,13 +401,18 @@ function specToLetter(lines, fileName) {
     notes.push(...gen.notes);
     if (!info.project) notes.unshift('Project name not found in the spec. Type it in above.');
   }
+  const req = requirements(text);
   const options = areas.map(a => {
     const f = [];
     if (hm) f.push({ label: 'Building Height', value: 'Approximately ' + clean(hm[1]).replace(/[.,]$/, '') + ' tall.' });
+    if (req.uplift) f.push({ label: 'Uplift Pressures', value: req.uplift });
+    if (req.fm) f.push({ label: 'FM Approval', value: req.fm });
+    if (req.ul) f.push({ label: 'Fire Rating', value: req.ul });
     if (gen && gen.edge) f.push({ label: 'Edge Metal', value: gen.edge + (/SecurEdge/i.test(gen.edge) ? ' Supplied by Carlisle and included in the warranty.' : '') });
     else if (edge) f.push({ label: 'Edge Metal', value: 'Edge metal system must be purchased from, and supplied by, Carlisle to qualify for the requested warranty.' });
     if (gen && gen.coping) f.push({ label: 'Coping', value: gen.coping });
     f.push({ label: 'Membrane', value: memVal });
+    if (req.overburden) f.push({ label: 'Overburden', value: req.overburden });
     f.push(...a.fields);
     if (gen && gen.vb) { /* already placed in the layer order */ }
     else if (vbVal) f.push({ label: 'Vapor Barrier', value: cap(vbVal).replace(/\.?$/, '.') });
