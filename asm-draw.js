@@ -872,7 +872,36 @@ function planCallouts(c, g, P, box, calls) {
 }
 function detailCell(c, d, x, y, w, h) { // title strip under each detail: bubble + Carlisle detail name
   if (!d || d.i) return; const by = y + h - 15; bubble(c, x + 18, by, d.num, d.sheet, 11);
-  c.text(String(d.label || '').toUpperCase().slice(0, 60), x + 36, by - 1, 8, { bold: true }); c.text('N.T.S.', x + 36, by + 9, 6.5);
+  c.text(String(d.label || '').toUpperCase().slice(0, 60), x + 36, by - 1, 8, { bold: true }); c.text(((d.sub ? d.sub + '  ·  ' : '') + 'N.T.S.').toUpperCase(), x + 36, by + 9, 6.5);
+}
+
+/* job-specific detail: one 11x8.5 page, drawing on the left (sketch/photo, crop of the architect's plan, or a Carlisle detail it is similar to), notes on the right.
+   cd: { title, ref, simName, notes, img: {bytes, png}, base: bytes of a Carlisle detail PDF } */
+async function customDetailPdf(PDFLib, cd) {
+  const { PDFDocument, StandardFonts } = PDFLib;
+  const pdf = await PDFDocument.create(); const fonts = { r: await pdf.embedFont(StandardFonts.Helvetica), b: await pdf.embedFont(StandardFonts.HelveticaBold) };
+  const W = 11 * IN, H = 8.5 * IN, page = pdf.addPage([W, H]), c = ctx(PDFLib, pdf, page, fonts);
+  const m = 22, nw = 2.9 * IN, dx = m, dy = m, dw = W - 2 * m - nw - 10, dh = H - 2 * m;
+  c.rect(dx, dy, dw, dh, { w: 0.8 });
+  let drew = false;
+  if (cd.img && cd.img.bytes) { try { const im = cd.img.png ? await pdf.embedPng(cd.img.bytes) : await pdf.embedJpg(cd.img.bytes); const sc = Math.min((dw - 16) / im.width, (dh - 16) / im.height), iw = im.width * sc, ih = im.height * sc; page.drawImage(im, { x: dx + (dw - iw) / 2, y: H - dy - (dh + ih) / 2, width: iw, height: ih }); drew = true; } catch (e) { } }
+  if (!drew && cd.pdf && cd.pdf.bytes) { try { const [emb] = await pdf.embedPdf(cd.pdf.bytes, [cd.pdf.page || 0]); const sc = Math.min((dw - 16) / emb.width, (dh - 16) / emb.height); page.drawPage(emb, { x: dx + (dw - emb.width * sc) / 2, y: H - dy - (dh + emb.height * sc) / 2, xScale: sc, yScale: sc }); drew = true; } catch (e) { } }
+  if (!drew && cd.base) { try { const [emb] = await pdf.embedPdf(cd.base, [0]); const sc = Math.min((dw - 16) / emb.width, (dh - 16) / emb.height); page.drawPage(emb, { x: dx + (dw - emb.width * sc) / 2, y: H - dy - (dh + emb.height * sc) / 2, xScale: sc, yScale: sc }); drew = true; } catch (e) { } }
+  if (!drew) c.text('DRAWING TO FOLLOW', dx + dw / 2, dy + dh / 2, 16, { bold: true, align: 'center', c: [0.55, 0.55, 0.55] });
+  // notes column
+  const nx = W - m - nw; c.rect(nx, dy, nw, dh, { w: 0.8 });
+  c.rect(nx, dy, nw, 24, { fill: [0.07, 0.44, 0.54], noStroke: true });
+  c.text('PROJECT SPECIFIC DETAIL', nx + nw / 2, dy + 16, 10, { bold: true, align: 'center', c: [1, 1, 1] });
+  let y = dy + 42; y = c.wrap(String(cd.title || 'Job-specific detail').toUpperCase(), nx + 10, y, 11, nw - 20, { bold: true }) + 6;
+  if (cd.ref) { c.text('REF. ' + String(cd.ref).toUpperCase(), nx + 10, y, 8.5, { bold: true }); y += 13; }
+  if (cd.simName) { y = c.wrap('SIM. CARLISLE DETAIL ' + String(cd.simName).toUpperCase(), nx + 10, y, 8.5, nw - 20, { bold: true }) + 4; }
+  c.line(nx + 10, y, nx + nw - 10, y, { w: 0.5 }); y += 14;
+  c.text('NOTES:', nx + 10, y, 8.5, { bold: true }); y += 13;
+  const notes = String(cd.notes || '').split(/\n+/).map(t => t.trim()).filter(Boolean);
+  notes.forEach((t, i) => { c.text((i + 1) + '.', nx + 10, y, 8); y = c.wrap(t.toUpperCase(), nx + 24, y, 8, nw - 34) + 5; });
+  const fy = dy + dh - 46; c.line(nx, fy, nx + nw, fy, { w: 0.5 });
+  c.wrap('Job-specific detail. Installer to verify field conditions. Confirm with Carlisle where required for the warranty.', nx + 10, fy + 14, 6.8, nw - 20);
+  return await pdf.save();
 }
 
 /* opts: { geo (feet), lay, lays:[{lay,title}], raw (letter text), perimW, zones, cut, info, details:[{bytes,label,feat}], slope:'1/4"', slopeIn, minTaper } */
@@ -882,8 +911,10 @@ async function buildSet(PDFLib, o) {
   const W = 36 * IN, Hh = 24 * IN;
   // details: pack into cells, 4 per row
   const detPages = [];
-  for (const d of o.details || []) {
-    try { const src = await PDFDocument.load(d.bytes, { ignoreEncryption: true }); const n = Math.min(src.getPageCount(), d.maxPages || 3); for (let i = 0; i < n; i++) detPages.push({ src, i, label: d.label, feat: d.feat }); } catch (e) { (o.report || []).push('Could not read detail ' + (d.label || '')); }
+  const dets = [...(o.details || []).filter(d => d.custom), ...(o.details || []).filter(d => !d.custom)];
+  for (const d of dets) {
+    if (d.custom) { try { d.bytes = await customDetailPdf(PDFLib, d.custom); d.label = d.custom.title || 'Job-specific detail'; d.sub = [d.custom.ref && 'REF. ' + d.custom.ref, d.custom.simName && 'SIM. CARLISLE ' + (detCode(d.custom.simName) || d.custom.simName)].filter(Boolean).join('  ·  '); d.maxPages = 1; } catch (e) { (o.report || []).push('Could not draw ' + (d.custom.title || 'a job-specific detail')); continue; } }
+    try { const src = await PDFDocument.load(d.bytes, { ignoreEncryption: true }); const n = Math.min(src.getPageCount(), d.maxPages || 3); for (let i = 0; i < n; i++) detPages.push({ src, i, label: d.label, feat: d.feat, sub: d.sub }); } catch (e) { (o.report || []).push('Could not read detail ' + (d.label || '')); }
   }
   const per2 = 8, perN = 6; // sheet 2 has 2 rows of details + a drawn row; later sheets 3 rows
   const Z = o.lay ? zonesOf(o.lay, o.raw, o.perimW) : { rows: [], differs: false, perimW: 0 };
@@ -995,7 +1026,7 @@ function defaultNotes(o) {
   ];
 }
 
-Object.assign(DRAW_X, { toFeet, sectionCut, layersOf, pickDetails, buildSet, inPoly, onEdge, SCALES, fmtFtIn, zonesOf, zoneParse, shopNotes, zoneGeom });
+Object.assign(DRAW_X, { customDetailPdf, toFeet, sectionCut, layersOf, pickDetails, buildSet, inPoly, onEdge, SCALES, fmtFtIn, zonesOf, zoneParse, shopNotes, zoneGeom });
 
 const DRAW = Object.assign({ pagePaths, pageWords, readTapered, findScale, parseFt, area }, DRAW_X);
 if (typeof module !== 'undefined' && module.exports) module.exports = DRAW; else root.DRAW = DRAW;
