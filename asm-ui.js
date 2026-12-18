@@ -13,7 +13,7 @@ function view(v) {
   document.body.classList.toggle('v-asm', v === 'asm');
   $('tab-docs').setAttribute('aria-selected', v !== 'asm');
   $('tab-asm').setAttribute('aria-selected', v === 'asm');
-  if (v === 'asm') { getLibs(); if (location.hash && location.hash !== '#drawings') history.replaceState(null, '', location.pathname + location.search); }
+  if (v === 'asm') { getLibs(); if (location.hash && location.hash !== '#drawings' && location.hash !== '#jobs') history.replaceState(null, '', location.pathname + location.search); }
   else if (location.hash !== '#find') history.replaceState(null, '', '#find');
 }
 $('tab-docs').addEventListener('click', () => { view('docs'); scrollTo(0, 0); });
@@ -25,7 +25,7 @@ qd.addEventListener('click', () => { view('asm'); $('lf').click(); });
 ['dragenter', 'dragover'].forEach(t => qd.addEventListener(t, e => { e.preventDefault(); qd.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(t => qd.addEventListener(t, e => { e.preventDefault(); qd.classList.remove('over'); }));
 qd.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) readLetter(f); });
-addEventListener('hashchange', () => view(location.hash === '#find' ? 'docs' : 'asm'));
+addEventListener('hashchange', () => { if (location.hash !== '#jobs') view(location.hash === '#find' ? 'docs' : 'asm'); });
 view(location.hash === '#find' ? 'docs' : 'asm');
 $('h-find').addEventListener('click', () => { view('docs'); scrollTo(0, 0); $('q').focus(); });
 
@@ -71,17 +71,25 @@ async function readLetter(file) {
     if (/\.doc$/i.test(file.name)) throw new Error('Old .doc files cannot be read. Open it in Word and save it as .docx (or PDF), then drop it here.');
     if (!isDocx && !isPdf) throw new Error('Drop a PDF or a Word (.docx) file.');
     const bytes = new Uint8Array(await file.arrayBuffer());
-    let L;
-    if (isDocx) L = SPEC.specToLetter(await SPEC.docxLines(JSZip, bytes), file.name);
+    let L; S.pages = null; S.plan = null; S.letter = null; $('c-chk').hidden = true;
+    if (isDocx) { const dl = await SPEC.docxLines(JSZip, bytes); L = SPEC.specToLetter(dl, file.name); S.pages = [L.text || '']; }
     else {
-      const lines = ASM.toLines(await pdfText(bytes));
+      const pg = await pdfText(bytes);
+      S.pages = pg.map(items => items.map(it => it.str).join(' '));
+      if (SPEC.isPlanSet(S.pages)) {
+        S.plan = { name: file.name, project: file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ') };
+        $('rev').hidden = true; $('dropt').textContent = file.name; $('drops').textContent = 'Tap to read a different letter, spec or drawing set.';
+        m.textContent = $('o-chk').checked ? `Read ${S.pages.length} drawing page${S.pages.length > 1 ? 's' : ''}. The roofing scope found is listed below.` : 'This looks like a set of drawings. Turn on "Check against Carlisle requirements" below to list the roofing scope shown on them.';
+        runCheck(); return;
+      }
+      const lines = ASM.toLines(pg);
       const txt = lines.map(l => l.text).join('\n');
       if (!txt.trim()) throw new Error('No text found in this PDF. If it is a scan (a picture), ask for the original PDF or the Word file.');
       L = SPEC.isLetter(txt) ? ASM.parseLetter(lines) : SPEC.specToLetter(SPEC.pdfLines(lines), file.name);
     }
     const fromSpec = L.src === 'spec';
     if (!L.options.length || !L.options[0].fields.length) throw new Error(fromSpec ? 'No roof assembly found in this file.' : 'No assembly found in this PDF. If it is a scan (a picture of the letter), ask Carlisle for the original PDF.');
-    S.letter = L; S.bytes = fromSpec ? null : bytes; S.name = file.name; S.extras = []; S.outs = []; S.fromSpec = fromSpec;
+    S.letter = L; S.bytes = fromSpec ? null : bytes; S.name = file.name; S.file = file; S.extras = []; S.outs = []; S.fromSpec = fromSpec;
     // "Option 1 / Option 2" are alternatives: start with the first. Deck areas: take them all.
     S.sel = L.options.length > 1 && L.options.every(o => /^option/i.test(o.title)) ? [0] : L.options.map((_, i) => i);
     $('dropt').textContent = file.name;
@@ -96,7 +104,7 @@ async function readLetter(file) {
     $('a-proj').value = L.project; $('a-loc').value = L.location; $('a-date').value = L.date;
     $('s-title').value = L.project; $('b-date').value = today(); $('b-con').value = guessContractor(L);
     $('outs').innerHTML = ''; $('gmsg').textContent = '';
-    renderOpts(); refresh(true);
+    renderOpts(); refresh(true); runCheck();
     $('rev').hidden = false;
     $('rev').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   } catch (e) {
@@ -109,6 +117,47 @@ function guessContractor(L) {
   const co = L.attn.slice(1).find(t => !/^\d/.test(t) && !/,\s*[A-Z]{2}\s+\d{5}/.test(t)) || '';
   return co;
 }
+
+/* ---------- optional Carlisle check (off by default) ---------- */
+$('o-chk').checked = false;
+function runCheck() {
+  const on = $('o-chk').checked && ((S.letter && S.fromSpec) || S.plan);
+  S.chk = null; S.scope = null;
+  const box = $('c-chk');
+  box.hidden = !on;
+  if (!on) return;
+  const plans = !!S.plan || (S.pages && SPEC.isPlanSet(S.pages));
+  S.scope = plans ? SPEC.planScope(S.pages) : null;
+  S.chk = S.letter && S.fromSpec ? SPEC.checkSpec(S.letter, S.letter.text, S.a) : [];
+  if (S.plan) $('lmsg').textContent = `Read ${S.pages.length} drawing page${S.pages.length > 1 ? 's' : ''}. The roofing scope found is listed below.`;
+  const h = [];
+  h.push(...S.chk.map(x => `<li class="${x.lvl}"><b>${x.lvl === 'warn' ? 'Check' : 'Note'}</b>${esc(x.t)}</li>`));
+  if (!S.chk.length && !S.scope) h.push('<li>Nothing flagged by the checks the app knows about.</li>');
+  if (S.scope) {
+    h.push('<h3>Roofing scope on the drawings</h3>');
+    if (!S.scope.items.length) h.push('<li>No roofing items found in the text of these pages. Scanned drawings have no text to read.</li>');
+    h.push(...S.scope.items.map(x => `<li><b>${esc(x.name)}</b>Page${x.pages.length > 1 ? 's' : ''} ${esc(x.pages.join(', '))}${x.dims.length ? ' · ' + esc(x.dims.join(', ')) : ''}</li>`));
+    if (S.scope.sheets.length) h.push(`<li><b>Roof sheets</b>${esc(S.scope.sheets.join(', '))}</li>`);
+    h.push(...S.scope.notes.map(n => `<li class="warn"><b>Check</b>${esc(n)}</li>`));
+  }
+  $('chk-list').innerHTML = h.join('');
+}
+async function chkReport() {
+  const { tpl } = await getLibs();
+  const L = S.letter || { project: S.plan.project, options: [] };
+  if (S.letter) L.project = $('a-proj').value.trim() || L.project;
+  const rep = { name: $('r-name').value.trim(), company: $('r-co').value.trim() };
+  const z = new JSZip();
+  for (const [k, v] of Object.entries(ASM.docxParts(tpl, SPEC.checkModel(L, S.chk, S.scope, { contact: rep, date: today() })))) z.file(k, v);
+  const blob = await z.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  return { name: `${fname(L.project || 'Project')} - Carlisle Check.docx`, blob, label: 'Carlisle check (Word)' };
+}
+$('o-chk').addEventListener('change', () => {
+  runCheck();
+  if (S.plan && !$('o-chk').checked) $('lmsg').textContent = 'This looks like a set of drawings. Turn on "Check against Carlisle requirements" below to list the roofing scope shown on them.';
+});
+['a-yrs', 'a-mph'].forEach(id => $(id).addEventListener('change', runCheck));
+$('chk-save').addEventListener('click', async () => { try { await saveOut(await chkReport()); } catch (e) { $('lmsg').className = 'msg err'; $('lmsg').textContent = 'Could not make the check report: ' + ((e && e.message) || e); } });
 
 /* ---------- review ---------- */
 function renderOpts() {
@@ -279,6 +328,7 @@ $('go').addEventListener('click', async () => {
         S.outs.push({ name: `${base} - Roof Assembly.pdf`, blob: new Blob([asmPdf], { type: 'application/pdf' }), label: 'Roof assembly (PDF)' });
       }
     }
+    if (S.fromSpec && $('o-chk').checked) { runCheck(); S.outs.push(await chkReport()); }
     if (o.spec) {
       prog(0.03, 'Writing the specification…');
       const gs = ASM.famGroups(L, S.sel);
@@ -321,13 +371,16 @@ $('go').addEventListener('click', async () => {
     prog(1, missing.length ? `Done. ${missing.length} document${missing.length > 1 ? 's' : ''} could not be downloaded and got a placeholder page: ${missing.map(x => x.title).join('; ')}.` : 'Done. Save your files below.');
     if (missing.length) $('gmsg').className = 'msg err';
     $('outs').innerHTML = S.outs.map((x, i) => `<button type="button" data-save="${i}">Save ${esc(x.label)}</button>`).join('');
+    if (self.DBXJOB && S.outs.length) DBXJOB.offer($('outs'), DBXJOB.jobName(S.letter.project), () => [S.file && { name: S.file.name, blob: S.file }].filter(Boolean).concat(S.outs));
   } catch (e) {
     $('gmsg').className = 'msg err'; $('gmsg').textContent = 'Something went wrong: ' + ((e && e.message) || e);
   } finally { btn.disabled = false; }
 });
 $('outs').addEventListener('click', async e => {
   const b = e.target.closest('[data-save]'); if (!b) return;
-  const x = S.outs[+b.dataset.save];
+  await saveOut(S.outs[+b.dataset.save]);
+});
+async function saveOut(x) {
   try {
     const dl = self.claude && self.claude.use ? await Promise.race([self.claude.use('downloads'), new Promise(r => setTimeout(() => r(null), 4000))]) : null;
     if (dl) { await dl.save({ filename: x.name, data: x.blob }); $('gmsg').className = 'msg'; $('gmsg').textContent = 'Saved ' + x.name + '.'; return; }
@@ -338,5 +391,5 @@ $('outs').addEventListener('click', async e => {
   const u = URL.createObjectURL(x.blob);
   const a = document.createElement('a'); a.href = u; a.download = x.name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 60000);
-});
+}
 }

@@ -425,7 +425,7 @@ function specToLetter(lines, fileName) {
   return {
     src: 'spec', date: '', attn: [], project: info.project, location: info.location, options,
     warranty: { years, mph }, closing: '', signer: '', notes,
-    raw: text.slice(0, 20000),
+    raw: text.slice(0, 20000), text,
   };
 }
 
@@ -488,6 +488,119 @@ async function assemblyPdf(PDFLib, L, opts) {
   return await doc.save();
 }
 
-const SPEC = { docxLines, pdfLines, isLetter, specToLetter, assemblyModel, assemblyPdf, systemDesign };
+
+/* ---------- 4. Optional check against Carlisle requirements ---------- */
+// Flags, not rulings: each item says what was found and what Carlisle normally needs, so the rep can confirm.
+// No takeoffs or quantities.
+function isPlanSet(pages) {
+  const all = pages.join('\n');
+  const avg = all.length / Math.max(1, pages.length);
+  if (/\bPART\s*[123]\s*[-–.:]?\s*(GENERAL|PRODUCTS|EXECUTION)/i.test(all) || /END OF SECTION/i.test(all)) return false;
+  return /ROOF PLAN|SCALE\s*:/i.test(all) && avg < 4000;
+}
+const fv = (L, re) => { for (const o of L.options) for (const f of o.fields) if (re.test(f.label)) return f.value; return ''; };
+function checkSpec(L, text, a) {
+  const t = String(text || '').split('\n').filter(l => !/NOTE TO SPECIFIER|Retain the|Select required/i.test(l)).join('\n');
+  const out = [], W = (x) => out.push({ lvl: 'warn', t: x }), I = (x) => out.push({ lvl: 'info', t: x });
+  const years = +((a && a.years) || L.warranty.years || 0), mph = +((a && a.mph) || L.warranty.mph || 0);
+  const mem = fv(L, /^Membrane$/), memT = mem + ' ' + t.slice(0, 4000);
+  const fam = /TPO/i.test(mem) ? 'TPO' : /PVC|KEE/i.test(mem) ? 'PVC' : /EPDM/i.test(mem) ? 'EPDM' : '';
+  const mils = [...mem.matchAll(/(\d{2,3})[- ]?mil/gi)].map(m => +m[1]);
+  const mil = mils.length ? Math.max(...mils) : 0;
+  // base flashing height
+  const fl = [...t.matchAll(/flash[^.\n]{0,80}?(\d{1,2})\s*(?:["”″]|-?\s*inch(?:es)?)\s*(?:high|above|minimum|min\.?|height)/gi)].map(m => +m[1]).filter(n => n > 0 && n < 8);
+  if (fl.length) W(`The spec shows ${Math.min(...fl)}" flashing height. Carlisle requires base flashing at least 8" above the finished roof surface.`);
+  // membrane thickness for the warranty length
+  if (years && mil && fam) {
+    const need = years >= 25 ? (fam === 'EPDM' ? 90 : 80) : years >= 20 ? 60 : 45;
+    const eff = /fleece/i.test(mem) && mils.length > 1 ? Math.min(...mils) : mil;
+    if (eff < need) W(`${years}-year warranty with ${eff}-mil ${fam}: Carlisle normally needs ${need}-mil or thicker for that length. Confirm with Carlisle.`);
+  }
+  // wind speed
+  if (mph > 72) I(`${mph}-mph wind coverage is above Carlisle's standard 55 to 72 mph. Expect perimeter and corner enhancements and Carlisle-supplied edge metal; Carlisle sets them in the letter.`);
+  // uplift vs FM rating
+  const up = fv(L, /Uplift/i), fm = +((/Class 1-(\d{2,3})/.exec(fv(L, /^FM/)) || [])[1] || 0);
+  const ps = [...up.matchAll(/-(\d{2,3}(?:\.\d+)?)\s*psf/g)].map(m => +m[1]);
+  if (ps.length && fm && Math.max(...ps) > fm / 2) W(`Uplift up to -${Math.max(...ps)} psf is more than the ${fm / 2} psf design rating of FM 1-${fm} (half the tested class). Perimeter and corner enhancements, or a higher-rated assembly, are needed.`);
+  else if (ps.length && !fm) I(`Uplift pressures are given (up to -${Math.max(...ps)} psf) but no FM class. Carlisle will match a tested assembly to these pressures.`);
+  if (!ps.length && !fm && !/ASCE/i.test(t)) I('No uplift pressures or FM rating found. Ask the engineer for the design pressures before the assembly is submitted.');
+  // hail and cover board
+  const cover = L.options.some(o => o.fields.some(f => /Cover Board/i.test(f.label)));
+  const hail = (/hail[^.\n]{0,40}?(\d(?:\.\d+)?)\s*(?:inch|["”])/i.exec(t) || [])[1];
+  if (hail && !cover) W(`Hail coverage (${hail}") is specified but there is no cover board. Carlisle hail coverage needs a high-density cover board.`);
+  if (hail && +hail > 2 && !/fleece|FAST/i.test(mem)) W(`Hail coverage over 2" generally needs a FleeceBACK membrane adhered with Flexible FAST. Confirm with Carlisle.`);
+  // edge metal and coping in the warranty
+  const cop = fv(L, /^Coping$/);
+  if (/warrant[^.]{0,300}(coping|edge)/i.test(t) && /by others/i.test(cop)) W(`The warranty article includes coping, but the coping is ${cop.replace(/\s*By others.*$/, '')}. Carlisle only warrants Carlisle-supplied edge metal and coping.`);
+  if (!/SecurEdge|edge metal|coping|fascia|gravel stop/i.test(t)) I('No roof edge or coping found. Carlisle warranties above 55 mph need Carlisle-supplied edge metal.');
+  // slope
+  const sl = /(1\/8)\s*(?:inch|["”])\s*per\s*(?:12\s*inches|foot|ft)/i.exec(t);
+  if (sl && !/1\/4\s*(?:inch|["”])\s*per\s*(?:12|foot|ft)/i.test(t)) I('The spec allows 1/8" per foot slope. The building code calls for 1/4" per foot on new roofs, and Carlisle warranties exclude ponding damage.');
+  const ul = fv(L, /Fire Rating/), stp = /(?<![\d/])(\d+\/\d+|\d+(?:\.\d+)?)\s*(?:inch|["”])\s*per\s*(?:12|foot|ft)/i.exec(t);
+  if (ul && stp && (stp[1].includes('/') ? +stp[1].split('/')[0] / +stp[1].split('/')[1] : +stp[1]) > 1) I(`Slope over 1" per foot: check that the UL Class A listing covers it (many Carlisle Class A listings stop at 1" per foot).`);
+  // deck
+  const ga = /(\d{2})\s*[- ]?gauge[^.\n]{0,30}(steel )?deck|steel deck[^.\n]{0,30}?(\d{2})\s*[- ]?gauge/i.exec(t);
+  const g = ga ? +(ga[1] || ga[3]) : 0;
+  if (g > 22) W(`${g}-gauge steel deck is lighter than Carlisle's 22-gauge minimum for fastened assemblies.`);
+  if (/plywood|OSB/i.test(t) && /(\d+\/\d+)\s*(?:inch|["”])[^.\n]{0,20}(plywood|OSB)/i.test(t)) { const m = /(\d+)\/(\d+)\s*(?:inch|["”])[^.\n]{0,20}(plywood|OSB)/i.exec(t); if (m && +m[1] / +m[2] < 15 / 32) W(`${m[1]}/${m[2]}" ${m[3]} is thinner than the 15/32" Carlisle needs for fastening.`); }
+  // overburden, insulation thickness, other manufacturers
+  if (fv(L, /Overburden/)) W('Overburden over the membrane: Carlisle reviews these assemblies separately (protection layer, root barrier, drainage, ballast weight).');
+  if (!/R-?value|\bR-\d{2}/i.test(t) && !L.options.some(o => o.fields.some(f => /Insulation/.test(f.label) && /\d+(\.\d+)?\s*["”]|inch/i.test(f.value)))) I('No insulation thickness or R-value in the spec. Get it from the drawings or the energy code before submitting.');
+  const eq = ['Versico', 'Firestone', 'Holcim', 'Elevate', 'Johns Manville', 'GAF', 'Sika', 'Sarnafil', 'Duro-Last', 'Mule-Hide'].filter(n => new RegExp('\\b' + n + '\\b', 'i').test(t));
+  if (eq.length) I(`Other manufacturers listed as equals: ${eq.join(', ')}.`);
+  return out;
+}
+// Roofing scope on a set of drawings: what is shown and on which pages. No counts.
+const SCOPE = [
+  ['Parapets', /PARAPET/i, /PARAPET[^\n]{0,40}?(\d+['’]\s*-?\s*\d+\s*["”]|\d+\s*["”])|(?<![=\d'’\/-]\s*)(\d+['’]\s*-?\s*\d+\s*["”]|\d+\s*["”])\s+(?:HIGH\s+|TALL\s+)?PARAPET/i],
+  ['Roof drains and overflow drains', /ROOF DRAIN|OVERFLOW DRAIN|\bR\.?D\.?-?\d*\b/],
+  ['Scuppers, gutters and leaders', /SCUPPER|GUTTER|LEADER|DOWNSPOUT/i],
+  ['Curbs and rooftop units', /CURB|\bRTU\b|ROOFTOP UNIT|EXHAUST FAN|\bEF-?\d/i],
+  ['Pipe and conduit penetrations', /PIPE (PENETRATION|BOOT|FLASHING)|PENETRATION|CONDUIT|VENT STACK|PLUMBING VENT/i],
+  ['Skylights and roof hatches', /SKYLIGHT|ROOF HATCH|SMOKE HATCH/i],
+  ['Expansion joints', /EXPANSION JOINT|AREA DIVIDER/i],
+  ['Crickets, saddles and tapered insulation', /CRICKET|SADDLE|TAPERED/i],
+  ['Walkways', /WALKWAY|WALK PAD/i],
+  ['Equipment supports, dunnage and pipe supports', /DUNNAGE|EQUIPMENT SUPPORT|PIPE SUPPORT|SLEEPER/i],
+  ['Solar / PV', /SOLAR|PHOTOVOLTAIC|\bPV\b/i],
+  ['Lightning protection', /LIGHTNING/i],
+  ['Davits, tie-backs and fall protection', /DAVIT|TIE-?BACK|FALL PROTECTION|GUARDRAIL/i],
+  ['Green roof, pavers or turf', /VEGETATED|GREEN ROOF|PAVER|PEDESTAL|TURF/i],
+  ['Edge metal and coping', /COPING|FASCIA|EDGE METAL|GRAVEL STOP|DRIP EDGE/i],
+];
+function planScope(pages) {
+  const out = [];
+  for (const [name, re, dim] of SCOPE) {
+    const pg = []; const dims = new Set();
+    pages.forEach((p, i) => { if (re.test(p)) { pg.push(i + 1); if (dim) for (const m of p.matchAll(new RegExp(dim.source, 'gi'))) dims.add(clean(m[1] || m[2]).replace(/\s/g, '')); } });
+    if (pg.length) out.push({ name, pages: pg, dims: [...dims].slice(0, 6) });
+  }
+  const sheets = new Set();
+  pages.forEach(p => { if (/ROOF (PLAN|DETAIL)/i.test(p)) for (const m of p.matchAll(/\b([A-Z]{1,2}-?\d{3}(?:\.\d{1,2})?)\b/g)) sheets.add(m[1]); });
+  const notes = [];
+  const tall = out.find(x => x.name === 'Parapets');
+  if (tall && tall.dims.some(d => { const m = /(\d+)['’]-?(\d+)?/.exec(d); return m && +m[1] * 12 + +(m[2] || 0) > 24; })) notes.push('Parapets over 24" high: Carlisle needs the flashing fastened at the top and at intermediate points; check the wall substrate.');
+  if (!out.some(x => /drain|Scupper/i.test(x.name))) notes.push('No roof drains or scuppers found on these pages. Check that the drainage is shown elsewhere.');
+  if (out.some(x => /Solar|Green roof/.test(x.name))) notes.push('Solar or overburden on the roof: Carlisle reviews these separately.');
+  return { items: out, sheets: [...sheets].slice(0, 20), notes };
+}
+function checkModel(L, chk, scope, opts) {
+  const o = opts || {}, M = [], P = (st, t) => M.push([st, t]);
+  P('ARCATTitle', 'CARLISLE REQUIREMENTS CHECK'); P('ARCATTitle', L.project || ''); P('ARCATNormal', '');
+  P('ARCATNormal', 'Items to confirm before the assembly is submitted to Carlisle. These are flags from the documents, not a Carlisle review.'); P('ARCATNormal', '');
+  if (chk && chk.length) { P('ARCATArticle', 'Specification'); for (const x of chk) P('ARCATParagraph', (x.lvl === 'warn' ? 'Check: ' : 'Note: ') + x.t); P('ARCATNormal', ''); }
+  if (scope && scope.items.length) {
+    P('ARCATArticle', 'Roofing scope shown on the drawings');
+    for (const x of scope.items) P('ARCATParagraph', `${x.name}: page${x.pages.length > 1 ? 's' : ''} ${x.pages.join(', ')}${x.dims.length ? ' (' + x.dims.join(', ') + ')' : ''}.`);
+    if (scope.sheets.length) P('ARCATParagraph', 'Roof sheets: ' + scope.sheets.join(', ') + '.');
+    for (const n of scope.notes) P('ARCATParagraph', 'Note: ' + n);
+    P('ARCATNormal', '');
+  }
+  if (o.contact && o.contact.name) P('ARCATNormal', 'Prepared by: ' + [o.contact.name, o.contact.company].filter(Boolean).join(', '));
+  if (o.date) P('ARCATNormal', o.date);
+  return { num: 'Carlisle Check', title: 'CARLISLE REQUIREMENTS CHECK', fam: '', model: M };
+}
+
+const SPEC = { isPlanSet, checkSpec, planScope, checkModel, docxLines, pdfLines, isLetter, specToLetter, assemblyModel, assemblyPdf, systemDesign };
 if (typeof module !== 'undefined' && module.exports) module.exports = SPEC; else root.SPEC = SPEC;
 })(typeof self !== 'undefined' ? self : this);
