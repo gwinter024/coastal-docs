@@ -763,6 +763,7 @@ async function buildSubmittal(PDFLib, o) {
   // cover
   const cv = out.addPage([W, H]);
   let y = H - 90;
+  if (o.logo) { try { const lb = o.logo, li = lb[0] === 0x89 ? await out.embedPng(lb) : await out.embedJpg(lb); const ls = Math.min(150 / li.width, 56 / li.height); cv.drawImage(li, { x: 40, y: H - 24 - li.height * ls, width: li.width * ls, height: li.height * ls }); } catch (e) { } }
   if (o.cover && o.cover.bytes) {
     try {
       const img = /png/i.test(o.cover.type) ? await out.embedPng(o.cover.bytes) : await out.embedJpg(o.cover.bytes);

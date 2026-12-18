@@ -13,7 +13,7 @@ function view(v) {
   document.body.classList.toggle('v-asm', v === 'asm');
   $('tab-docs').setAttribute('aria-selected', v !== 'asm');
   $('tab-asm').setAttribute('aria-selected', v === 'asm');
-  if (v === 'asm') { getLibs(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); }
+  if (v === 'asm') { getLibs(); if (location.hash && location.hash !== '#drawings') history.replaceState(null, '', location.pathname + location.search); }
   else if (location.hash !== '#find') history.replaceState(null, '', '#find');
 }
 $('tab-docs').addEventListener('click', () => { view('docs'); scrollTo(0, 0); });
@@ -313,7 +313,8 @@ $('go').addEventListener('click', async () => {
       prog(0.9, 'Putting the package together…');
       let cover = null;
       if (coverURL) { const bin = atob(coverURL.slice(coverURL.indexOf(',') + 1)); const b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); cover = { bytes: b, type: coverURL.slice(5, coverURL.indexOf(';')) }; }
-      const r = await ASM.buildSubmittal(PDFLib, { project: L.project, location: L.location, contractor: $('b-con').value.trim(), preparedBy: $('b-by').value.trim() || rep.company, contact: rep, date: $('b-date').value.trim(), system: a.mems.map(m => m.name).filter(Boolean).join(' / ') + (a.mems.length ? ' roof system' + (a.mems.length > 1 ? 's' : '') : ''), cover, sections: list });
+      const logo = await fetch('logo.jpg').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && new Uint8Array(b)).catch(() => null);
+      const r = await ASM.buildSubmittal(PDFLib, { logo, project: L.project, location: L.location, contractor: $('b-con').value.trim(), preparedBy: $('b-by').value.trim() || rep.company, contact: rep, date: $('b-date').value.trim(), system: a.mems.map(m => m.name).filter(Boolean).join(' / ') + (a.mems.length ? ' roof system' + (a.mems.length > 1 ? 's' : '') : ''), cover, sections: list });
       missing = r.report.filter(x => !x.ok);
       S.outs.push({ name: `${base} - Submittal.pdf`, blob: new Blob([r.bytes], { type: 'application/pdf' }), label: `Submittal package (PDF, ${r.pages} pages)` });
     }
