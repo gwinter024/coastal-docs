@@ -296,7 +296,7 @@ $('d-go').addEventListener('click', async () => {
       sheetLayout: $('d-shl').value === 'on' ? true : $('d-shl').value === 'off' ? false : undefined, sheetWidth: parseFloat($('d-shw').value) || 0, seamDir: $('d-seam').value || undefined,
       lays: $('d-allopt').value === 'all' || (D.geo.polyAsm || []).some(n => n > 1) ? D.letter.options.map((op, i) => ({ lay: i === D.opt ? D.lay : DRAW.layersOf(op), title: op.title || 'Option ' + (i + 1) })) : undefined, cut: D.cut, slope: slopeTxt, layout: $('d-sheets').value, deckSlope: $('d-src').value ? $('d-src').value === 'deck' : undefined, slopeIn, minTaper: parseFloat($('d-min').value) || 0, details, scale: $('d-scale').value || undefined,
       info: {
-        company: $('d-co').value.trim(), logo: await logoBytes(), addr: $('d-addr').value.trim(), project: $('d-proj').value.trim(), location: $('d-loc').value.trim(),
+        company: $('d-co').value.trim(), logo: await logoBytes(), mfrLogo: await (async () => { try { const r = await fetch('carlisle-logo.jpg'); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; } catch (e) { return null; } })(), addr: $('d-addr').value.trim(), project: $('d-proj').value.trim(), location: $('d-loc').value.trim(),
         repName: $('d-rn').value.trim(), repPhone: $('d-rp').value.trim(), repEmail: $('d-re').value.trim(), applicator: $('d-app').value.trim(),
         system: $('d-sys').value.trim(), deck: $('d-deck').value.trim(), sqft: $('d-sq').value.replace(/[^\d.]/g, ''), years: $('d-yrs').value.trim(), mph: $('d-mph').value.trim(),
         drawnBy: $('d-by').value.trim(), date: $('d-date').value.trim(), dwgNo: $('d-no').value.trim(), letterDate: D.letter.date, taperBy: D.tap ? D.tap.name.replace(/\.pdf$/i, '') : '',

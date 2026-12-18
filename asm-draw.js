@@ -393,9 +393,10 @@ function titleBlock(c, I, sheetNo, sheets, W, Hh) {
   // manufacturer block (Carlisle) above the drawing number
   const my = y0 + h - 1.25 * IN - 0.95 * IN; c.line(x0, my, x0 + w, my, { w: 0.9 });
   lab('Roof system manufacturer', my);
-  c.text('CARLISLE SYNTEC SYSTEMS', x0 + w / 2, my + 36, 14, { bold: true, align: 'center' });
-  c.text('P.O. Box 7000, Carlisle, PA 17013  |  800.479.6832', x0 + w / 2, my + 50, 7, { align: 'center', c: [0.3, 0.3, 0.3] });
-  c.text('www.carlislesyntec.com', x0 + w / 2, my + 60, 7, { align: 'center', c: [0.3, 0.3, 0.3] });
+  if (I.mfrImg) { const im = I.mfrImg, ih = 30, iw = Math.min(w - 2 * pad, im.width * ih / im.height); c.page.drawImage(im, { x: x0 + (w - iw) / 2, y: c.H - (my + 15) - iw * im.height / im.width, width: iw, height: iw * im.height / im.width }); }
+  else c.text('CARLISLE SYNTEC SYSTEMS', x0 + w / 2, my + 36, 14, { bold: true, align: 'center' });
+  c.text('P.O. Box 7000, Carlisle, PA 17013  |  800.479.6832', x0 + w / 2, my + (I.mfrImg ? 55 : 50), 7, { align: 'center', c: [0.3, 0.3, 0.3] });
+  c.text('www.carlislesyntec.com', x0 + w / 2, my + (I.mfrImg ? 64 : 60), 7, { align: 'center', c: [0.3, 0.3, 0.3] });
   y = y0 + h - 1.25 * IN; c.line(x0, y, x0 + w, y, { w: 0.9 });
   const cw = w / 2;
   c.line(x0 + cw, y, x0 + cw, y0 + h, { w: 0.6 }); c.line(x0, y + 0.62 * IN, x0 + w, y + 0.62 * IN, { w: 0.6 });
@@ -899,6 +900,7 @@ async function buildSet(PDFLib, o) {
   const sheets = 2 + extra + (shl ? 1 : 0);
   numberDets(0, per2, 2); for (let s2 = 0; s2 < extra; s2++) numberDets(per2 + s2 * perN, per2 + (s2 + 1) * perN, 3 + s2);
   const info = { ...o.info };
+  if (info.mfrLogo && !info.mfrImg) { try { const b = info.mfrLogo instanceof Uint8Array ? info.mfrLogo : new Uint8Array(info.mfrLogo); info.mfrImg = (b[0] === 0x89 ? await pdf.embedPng(b) : await pdf.embedJpg(b)); } catch (e) { (o.report || []).push('Could not read the Carlisle logo'); } }
   if (info.logo && !info.logoImg) { try { const b = info.logo instanceof Uint8Array ? info.logo : new Uint8Array(info.logo); info.logoImg = (b[0] === 0x89 ? await pdf.embedPng(b) : await pdf.embedJpg(b)); } catch (e) { (o.report || []).push('Could not read the logo image'); } }
   // sheet 1
   let page = pdf.addPage([W, Hh]); let c = ctx(PDFLib, pdf, page, fonts);
@@ -960,6 +962,7 @@ async function buildSet(PDFLib, o) {
 }
 async function oneSheet(pdf, PDFLib, fonts, o, detPages, W, Hh) {
   const info = { ...o.info };
+  if (info.mfrLogo && !info.mfrImg) { try { const b = info.mfrLogo instanceof Uint8Array ? info.mfrLogo : new Uint8Array(info.mfrLogo); info.mfrImg = (b[0] === 0x89 ? await pdf.embedPng(b) : await pdf.embedJpg(b)); } catch (e) { (o.report || []).push('Could not read the Carlisle logo'); } }
   if (info.logo && !info.logoImg) { try { const b = info.logo instanceof Uint8Array ? info.logo : new Uint8Array(info.logo); info.logoImg = (b[0] === 0x89 ? await pdf.embedPng(b) : await pdf.embedJpg(b)); } catch (e) { (o.report || []).push('Could not read the logo image'); } }
   const page = pdf.addPage([W, Hh]); const c = ctx(PDFLib, pdf, page, fonts);
   sheetFrame(c, W, Hh); const tbx = titleBlock(c, info, 1, 1, W, Hh);
