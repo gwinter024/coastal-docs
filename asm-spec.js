@@ -429,65 +429,130 @@ function specToLetter(lines, fileName) {
   };
 }
 
-/* ---------- 3. The assembly as a document ---------- */
-function assemblyModel(L, opts) {
-  const o = opts || {}, c = o.contact || {};
-  const M = [], P = (st, t) => M.push([st, t]);
-  P('ARCATTitle', 'ROOF ASSEMBLY'); P('ARCATTitle', L.project || ''); if (L.location) P('ARCATTitle', L.location);
-  P('ARCATNormal', '');
-  P('ARCATNormal', 'Proposed Carlisle roof assembly' + (o.source ? ', taken from ' + o.source : '') + '. Submit to Carlisle for review and an assembly letter before bidding.');
-  P('ARCATNormal', '');
-  for (const op of o.only ? L.options.filter((_, i) => o.only.includes(i)) : L.options) {
-    if (L.options.length > 1 || (op.title && op.title !== 'Assembly')) P('ARCATArticle', op.title);
-    for (const f of op.fields) P('ARCATParagraph', f.label + ': ' + f.value);
-    P('ARCATNormal', '');
+/* ---------- 3. The assembly as a letter ---------- */
+// Laid out like a Carlisle assembly letter (Gerard's Baldwin HS example, Jan 2026), on Coastal letterhead,
+// with Carlisle's wording and no signature block.
+const LETTER = {
+  ack: 'This letter acknowledges the following roofing system is considered for issuance of warranty by Carlisle SynTec Systems.',
+  uplift: 'Submitted for inclusion with this letter, are project specific uplift pressures that the roof system is to resist:',
+  zones: 'Please note that additional perimeter zone width enhancements may be required based on project considerations for compliance with building code and/or insurance requirements.',
+  intent: 'This roof assembly is not intended to modify, negate, or alter requirements as dictated by the contract documents, mandated per applicable building code, or the building owner\u2019s insurer. Unless approved by the Architect/Consultant of record, project specific roof system enhancements, exceeding those outlined in the assembly, are to be complied with.',
+  enh: 'System enhancements pertaining, but not limited, to membrane thickness, insulation type and thickness, flashing height, slope requirements and membrane terminations [beyond those required by Carlisle] are to be complied with when specified unless approved by the Architect / Consultant. These conditions are considered above and beyond the scope of Carlisle review and take precedence.',
+  contact: 'If you have any question or need any additional information, feel free to contact our office.',
+};
+function letterBlocks(L, opts) {
+  const o = opts || {};
+  const B = [];
+  const opts2 = o.only ? L.options.filter((_, i) => o.only.includes(i)) : L.options;
+  const upF = opts2.map(op => op.fields.find(f => /^uplift/i.test(f.label))).find(Boolean);
+  const upV = upF && /zone|psf/i.test(upF.value) && !/not listed/i.test(upF.value) ? clean(upF.value).replace(/\.$/, '') : '';
+  B.push({ k: 'date', t: o.date || L.date || '' });
+  const attn = (o.attn && o.attn.length ? o.attn : L.attn || []).filter(Boolean);
+  if (attn.length) B.push({ k: 'attn', lines: attn.map(t => t.toUpperCase()) });
+  B.push({ k: 're', lines: [L.project || '', L.location || ''].filter(Boolean) });
+  B.push({ k: 'p', t: 'To Whom It May Concern:' });
+  B.push({ k: 'p', t: LETTER.ack + (upV ? ' ' + LETTER.uplift : '') });
+  if (upV) B.push({ k: 'center', t: upV });
+  B.push({ k: 'p', t: LETTER.zones });
+  for (const op of opts2) {
+    if (opts2.length > 1 || (op.title && !/^(assembly|roof area)$/i.test(op.title))) B.push({ k: 'h', t: op.title });
+    B.push({ k: 'fields', rows: op.fields.filter(f => !(upV && f === upF) && clean(f.value)).map(f => ({ label: f.label, value: clean(f.value) })) });
   }
+  B.push({ k: 'p', t: LETTER.intent });
+  B.push({ k: 'p', t: LETTER.enh });
   const y = o.years || L.warranty.years, m = o.mph || L.warranty.mph;
-  if (y || m) P('ARCATNormal', `Requested warranty: ${y ? y + '-year Carlisle Golden Seal Total Roofing System warranty' : 'Carlisle warranty'}${m ? ' with ' + m + '-MPH wind speed coverage' : ''}.`);
-  P('ARCATNormal', '');
-  if (c.name) P('ARCATNormal', 'Prepared by: ' + [c.name, c.company].filter(Boolean).join(', '));
-  if (c.phone || c.email) P('ARCATNormal', [c.phone, c.email].filter(Boolean).join('  |  '));
-  if (o.date) P('ARCATNormal', o.date);
-  return { num: 'Roof Assembly', title: 'ROOF ASSEMBLY', fam: '', model: M };
+  B.push({ k: 'p', t: `Upon final inspection and acceptance by a Carlisle Field Service Representative, Carlisle will issue a ${y ? y + '-year warranty' : 'Carlisle warranty'}${m ? ' with ' + m + '-MPH wind speed coverage' : ''}. Unless purchased or supplied through Carlisle, please note that performance, integrity, and impact of products by others is not included under coverage of the Carlisle Warranty.` });
+  B.push({ k: 'p', t: LETTER.contact });
+  return B;
 }
+const footerText = c => [c.company || 'Coastal Specified Products', c.addr, c.phone && 'Phone: ' + c.phone, c.email].filter(Boolean).join('    ');
 
 async function assemblyPdf(PDFLib, L, opts) {
   const o = opts || {}, c = o.contact || {};
   const { PDFDocument, StandardFonts, rgb } = PDFLib;
   const doc = await PDFDocument.create();
-  const F = await doc.embedFont(StandardFonts.Helvetica), FB = await doc.embedFont(StandardFonts.HelveticaBold);
+  const F = await doc.embedFont(StandardFonts.TimesRoman), FB = await doc.embedFont(StandardFonts.TimesRomanBold), FH = await doc.embedFont(StandardFonts.Helvetica);
+  let logo = null; if (o.logo) { try { logo = await doc.embedJpg(o.logo); } catch (e) { try { logo = await doc.embedPng(o.logo); } catch (e2) { } } }
   const safe = (f, s) => { let r = ''; for (const ch of String(s || '')) { try { f.encodeText(ch); r += ch; } catch (e) { r += ({ '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"', '\u2013': '-', '\u2014': '-', '\u2032': "'", '\u2033': '"' })[ch] || ''; } } return r; };
-  const W = 612, H = 792, ink = rgb(0.1, 0.12, 0.15), blue = rgb(0.11, 0.30, 0.57), grey = rgb(0.4, 0.43, 0.47);
-  let pg = doc.addPage([W, H]), y = H - 72;
-  const need = h => { if (y - h < 60) { pg = doc.addPage([W, H]); y = H - 72; } };
-  const wrap = (f, s, size, w) => { const out = []; let line = ''; for (const word of safe(f, s).split(/\s+/)) { const t = line ? line + ' ' + word : word; if (f.widthOfTextAtSize(t, size) > w && line) { out.push(line); line = word; } else line = t; } if (line) out.push(line); return out; };
-  const text = (s, f = F, size = 10.5, x = 72, color = ink, w = W - 144) => { for (const ln of wrap(f, s, size, w)) { need(size + 4); pg.drawText(ln, { x, y, size, font: f, color }); y -= size + 4; } };
-  text('ROOF ASSEMBLY', FB, 16, 72, blue); y -= 4;
-  text(L.project || '', FB, 12); if (L.location) text(L.location, F, 11, 72, grey);
-  y -= 8;
-  text('Proposed Carlisle roof assembly' + (o.source ? ', taken from ' + o.source : '') + '. Submit to Carlisle for review and an assembly letter before bidding.', F, 10, 72, grey);
-  y -= 10;
-  for (const op of o.only ? L.options.filter((_, i) => o.only.includes(i)) : L.options) {
-    if (L.options.length > 1 || (op.title && op.title !== 'Assembly')) { y -= 4; text(op.title, FB, 11.5, 72, blue); y -= 2; }
-    for (const f of op.fields) {
-      const lab = safe(FB, f.label + ':');
-      const lines = wrap(F, f.value, 10.5, W - 72 - 190);
-      need(lines.length * 14.5 + 4);
-      pg.drawText(lab, { x: 72, y, size: 10.5, font: FB, color: ink });
-      for (const ln of lines) { pg.drawText(ln, { x: 190, y, size: 10.5, font: F, color: ink }); y -= 14.5; }
-      y -= 4;
+  const W = 612, H = 792, X = 60, R = W - 60, SZ = 11, LH = 13.4, ink = rgb(0, 0, 0), grey = rgb(0.45, 0.47, 0.5);
+  const VX = X + 112, BOT = 78;
+  let pg, y;
+  const newPage = () => {
+    pg = doc.addPage([W, H]);
+    if (logo) { const h = 44, w = logo.width * h / logo.height; pg.drawImage(logo, { x: X - 4, y: H - 34 - h, width: w, height: h }); }
+    pg.drawLine({ start: { x: X - 14, y: 44 }, end: { x: R + 14, y: 44 }, thickness: 0.5, color: rgb(0.75, 0.77, 0.8) });
+    pg.drawText(safe(FH, footerText(c)), { x: X - 14, y: 32, size: 7, font: FH, color: grey });
+    y = H - 104;
+  };
+  newPage();
+  const wrap = (f, s, w) => { const out = []; let line = ''; for (const word of safe(f, s).split(/\s+/).filter(Boolean)) { const t = line ? line + ' ' + word : word; if (f.widthOfTextAtSize(t, SZ) > w && line) { out.push(line); line = word; } else line = t; } if (line) out.push(line); return out; };
+  const need = h => { if (y - h < BOT) newPage(); };
+  const lines = (arr, f = F, x = X, gapAfter = LH) => { need(arr.length * LH); for (const ln of arr) { pg.drawText(ln, { x, y, size: SZ, font: f, color: ink }); y -= LH; } y -= gapAfter; };
+  for (const b of letterBlocks(L, o)) {
+    if (b.k === 'date') lines([safe(F, b.t)]);
+    else if (b.k === 'attn') { need(b.lines.length * LH); pg.drawText('Attn:', { x: X, y, size: SZ, font: F, color: ink }); lines(b.lines.map(t => safe(F, t)), F, X + 40); }
+    else if (b.k === 're') { need(b.lines.length * LH); pg.drawText('Re:', { x: X, y, size: SZ, font: FB, color: ink }); lines(b.lines.map(t => safe(FB, t)), FB, X + 40); }
+    else if (b.k === 'p') lines(wrap(F, b.t, R - X));
+    else if (b.k === 'center') { const ls = wrap(F, b.t, R - X - 40); need(ls.length * LH); for (const ln of ls) { pg.drawText(ln, { x: (W - F.widthOfTextAtSize(ln, SZ)) / 2, y, size: SZ, font: F, color: ink }); y -= LH; } y -= LH; }
+    else if (b.k === 'h') { const ls = wrap(FB, b.t, R - X); need(ls.length * LH + LH * 2); for (const ln of ls) { pg.drawText(ln, { x: X, y, size: SZ, font: FB, color: ink }); pg.drawLine({ start: { x: X, y: y - 1.5 }, end: { x: X + FB.widthOfTextAtSize(ln, SZ), y: y - 1.5 }, thickness: 0.6, color: ink }); y -= LH; } y -= 4; }
+    else if (b.k === 'fields') {
+      for (const r of b.rows) {
+        const ls = wrap(F, r.value, R - VX);
+        const lab = wrap(F, r.label + ':', VX - X - 6);
+        need(Math.max(ls.length, lab.length) * LH);
+        lab.forEach((t, i) => pg.drawText(t, { x: X, y: y - i * LH, size: SZ, font: F, color: ink }));
+        ls.forEach((t, i) => pg.drawText(t, { x: VX, y: y - i * LH, size: SZ, font: F, color: ink }));
+        y -= Math.max(ls.length, lab.length) * LH;
+      }
+      y -= LH;
     }
-    y -= 6;
   }
-  const yy = o.years || L.warranty.years, m = o.mph || L.warranty.mph;
-  if (yy || m) { y -= 4; text(`Requested warranty: ${yy ? yy + '-year Carlisle Golden Seal Total Roofing System warranty' : 'Carlisle warranty'}${m ? ' with ' + m + '-MPH wind speed coverage' : ''}.`, FB, 10.5); }
-  y -= 18;
-  if (c.name) text('Prepared by: ' + [c.name, c.company].filter(Boolean).join(', '), F, 10.5);
-  if (c.phone || c.email) text([c.phone, c.email].filter(Boolean).join('   |   '), F, 10.5);
-  if (o.date) text(o.date, F, 10, 72, grey);
   return await doc.save();
 }
 
+// the same letter as a Word file (logo in the header, contact line in the footer)
+async function assemblyDocx(JSZip, L, opts) {
+  const o = opts || {}, c = o.contact || {};
+  const x = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const run = (t, b) => `<w:r>${b ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
+  const para = (inner, ppr) => `<w:p><w:pPr>${ppr || ''}</w:pPr>${inner}</w:p>`;
+  const sp = '<w:spacing w:after="0"/>', gap = '<w:spacing w:after="240"/>';
+  const out = [];
+  for (const b of letterBlocks(L, o)) {
+    if (b.k === 'date') out.push(para(run(b.t), gap));
+    else if (b.k === 'attn' || b.k === 're') {
+      const head = b.k === 'attn' ? 'Attn:' : 'Re:';
+      b.lines.forEach((t, i) => out.push(para((i ? '' : run(head, b.k === 're')) + '<w:r><w:tab/></w:r>' + run(t, b.k === 're'), `<w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs>${i === b.lines.length - 1 ? gap : sp}`)));
+    }
+    else if (b.k === 'p') out.push(para(run(b.t), gap));
+    else if (b.k === 'center') out.push(para(run(b.t), gap + '<w:jc w:val="center"/>'));
+    else if (b.k === 'h') out.push(para(`<w:r><w:rPr><w:b/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">${x(b.t)}</w:t></w:r>`, '<w:spacing w:after="60"/>'));
+    else if (b.k === 'fields') b.rows.forEach((r, i) => out.push(para(run(r.label + ':') + '<w:r><w:tab/></w:r>' + run(r.value), `<w:tabs><w:tab w:val="left" w:pos="2448"/></w:tabs><w:ind w:left="2448" w:hanging="2448"/>${i === b.rows.length - 1 ? gap : sp}`)));
+  }
+  const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+  const z = new JSZip();
+  const png = o.logo && o.logo[0] === 0x89;
+  const ext = png ? 'png' : 'jpeg';
+  let cx = 0, cy = 0;
+  if (o.logo) { const d = imgSize(o.logo); const hIn = 0.62; cy = Math.round(hIn * 914400); cx = Math.round(cy * (d.w / d.h || 2.4)); }
+  const hdr = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${NS}>${o.logo ? `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="Logo"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="logo.${ext}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdLogo"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>` : '<w:p/>'}</w:hdr>`;
+  const ftr = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ${NS}><w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="BFC4CC"/></w:pBdr></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:color w:val="737880"/><w:sz w:val="14"/></w:rPr><w:t xml:space="preserve">${x(footerText(c))}</w:t></w:r></w:p></w:ftr>`;
+  z.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="${ext}" ContentType="image/${ext}"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`);
+  z.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+  z.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>`);
+  z.file('word/_rels/header1.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${o.logo ? `<Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.${ext}"/>` : ''}</Relationships>`);
+  if (o.logo) z.file(`word/media/logo.${ext}`, o.logo);
+  z.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Bookman Old Style" w:hAnsi="Bookman Old Style" w:cs="Times New Roman"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`);
+  z.file('word/header1.xml', hdr);
+  z.file('word/footer1.xml', ftr);
+  z.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${NS}><w:body>${out.join('')}<w:sectPr><w:headerReference w:type="default" r:id="rIdH"/><w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1584" w:right="1080" w:bottom="1080" w:left="1080" w:header="576" w:footer="432" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+  return z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+}
+function imgSize(b) {
+  if (b[0] === 0x89) return { w: (b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19], h: (b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23] };
+  for (let i = 2; i < b.length - 9;) { if (b[i] !== 0xFF) { i++; continue; } const m = b[i + 1], len = (b[i + 2] << 8) | b[i + 3]; if (m >= 0xC0 && m <= 0xC3) return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] }; i += 2 + len; }
+  return { w: 240, h: 100 };
+}
 
 /* ---------- 4. Optional check against Carlisle requirements ---------- */
 // Flags, not rulings: each item says what was found and what Carlisle normally needs, so the rep can confirm.
@@ -601,6 +666,6 @@ function checkModel(L, chk, scope, opts) {
   return { num: 'Carlisle Check', title: 'CARLISLE REQUIREMENTS CHECK', fam: '', model: M };
 }
 
-const SPEC = { isPlanSet, checkSpec, planScope, checkModel, docxLines, pdfLines, isLetter, specToLetter, assemblyModel, assemblyPdf, systemDesign };
+const SPEC = { isPlanSet, checkSpec, planScope, checkModel, docxLines, pdfLines, isLetter, specToLetter, letterBlocks, assemblyPdf, assemblyDocx, systemDesign };
 if (typeof module !== 'undefined' && module.exports) module.exports = SPEC; else root.SPEC = SPEC;
 })(typeof self !== 'undefined' ? self : this);
