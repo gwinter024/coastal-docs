@@ -419,7 +419,6 @@ $('d-go').addEventListener('click', async () => {
     prog(1, missing.length ? `Done, but ${missing.length} detail${missing.length > 1 ? 's' : ''} could not be downloaded: ${missing.join('; ')}.` : 'Done. Print at full size (36" x 24") to keep the scale.');
     if (missing.length) $('d-gmsg').className = 'msg err';
     $('d-outs').innerHTML = D.outs.map((x, i) => `<button type="button" data-save="${i}">Save ${esc(x.label)}</button>`).join('') + D.outs.map((x, i) => `<button type="button" class="sec" data-view="${i}">Preview</button>`).join('');
-    if (self.DBXJOB) DBXJOB.offer($('d-outs'), DBXJOB.jobName($('d-proj').value), () => [D.letFile, D.tapFile, D.planFile].filter(Boolean).map(f => ({ name: f.name, blob: f })).concat(D.outs));
   } catch (e) { msg('d-gmsg', 'Something went wrong: ' + ((e && e.message) || e), true); console.error(e); }
   finally { btn.disabled = false; }
 });
