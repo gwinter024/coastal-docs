@@ -104,7 +104,8 @@ async function readLetter(file) {
     $('a-proj').value = L.project; $('a-loc').value = L.location; $('a-date').value = L.date;
     $('s-title').value = L.project; $('b-date').value = today(); $('b-con').value = guessContractor(L);
     $('outs').innerHTML = ''; $('gmsg').textContent = '';
-    renderOpts(); refresh(true); runCheck();
+    $('a-dist').value = '';
+    renderOpts(); refresh(true); fasten(); runCheck();
     $('rev').hidden = false;
     $('rev').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   } catch (e) {
@@ -163,7 +164,7 @@ $('chk-save').addEventListener('click', async () => { try { await saveOut(await 
 function renderOpts() {
   const L = S.letter;
   $('a-opts').innerHTML = L.options.map((o, i) => `<div class="opt"><label><input type="checkbox" data-opt="${i}" ${S.sel.includes(i) ? 'checked' : ''}>${esc(o.title)}</label>
-    ${o.fields.map((f, j) => `<div class="fld"><b>${esc(f.label)}</b><textarea rows="${Math.min(6, Math.max(1, Math.ceil(f.value.length / 42)))}" id="fv-${i}-${j}" data-o="${i}" data-f="${j}" aria-label="${esc(o.title + ' ' + f.label)}">${esc(f.value)}</textarea></div>`).join('')}</div>`).join('');
+    ${o.fields.map((f, j) => `<div class="fld${f.auto ? ' auto' : ''}"><b>${esc(f.label)}${f.auto ? ' <small>Added</small>' : ''}</b><textarea rows="${Math.min(6, Math.max(1, Math.ceil(f.value.length / 42)))}" id="fv-${i}-${j}" data-o="${i}" data-f="${j}" aria-label="${esc(o.title + ' ' + f.label)}">${esc(f.value)}</textarea></div>`).join('')}</div>`).join('');
 }
 $('a-opts').addEventListener('change', e => {
   const c = e.target.closest('[data-opt]'); if (!c) return;
@@ -174,10 +175,23 @@ $('a-opts').addEventListener('change', e => {
 let tm;
 $('a-opts').addEventListener('input', e => {
   const t = e.target.closest('textarea[data-o]'); if (!t) return;
-  S.letter.options[+t.dataset.o].fields[+t.dataset.f].value = t.value;
+  const fd = S.letter.options[+t.dataset.o].fields[+t.dataset.f];
+  fd.value = t.value; if (fd.auto) fd.edited = true;
   clearTimeout(tm); tm = setTimeout(() => refresh(true), 400);
 });
 ['a-yrs', 'a-mph'].forEach(id => $(id).addEventListener('input', () => refresh(false)));
+/* fastening patterns from Carlisle's tables when the spec does not lay them out (spec-made assemblies only) */
+let ft;
+function fasten() {
+  const on = !!(S.letter && S.fromSpec && self.ASMF);
+  $('a-dist-l').hidden = !on; $('a-fast').hidden = true;
+  if (!on) return;
+  ASMF.addFastening(S.letter, { years: $('a-yrs').value.trim(), mph: $('a-mph').value.trim(), dist: $('a-dist').value });
+  $('a-fast').hidden = !S.letter.options.some(o => o.fields.some(f => f.auto));
+  renderOpts();
+}
+['a-yrs', 'a-mph'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(fasten, 500); }));
+$('a-dist').addEventListener('change', fasten);
 
 function refresh(rebuild) {
   if (!S.letter) return;
