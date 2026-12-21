@@ -318,7 +318,7 @@ function analyse(letter, optIdx) {
   const found = new Map();
   for (const f of all) {
     if (f.auto) continue; // fastening rows added from Carlisle's tables name optional products; not part of the assembly list
-    let txt = (f.label + ': ' + f.value).replace(/[®™]/g, '');
+    let txt = (f.label + ': ' + (f.add ? f.value.replace(f.add, '') : f.value)).replace(/[®™]/g, '');
     for (const p of CAT) {
       if (p.re.test(txt)) {
         if (!found.has(p.id)) found.set(p.id, { ...p, text: f.value, label: f.label });

@@ -282,9 +282,11 @@ details.job .j-open{display:inline-flex;align-items:center;margin:6px 0 12px;tex
 <label class="f" id="a-attn-l" hidden>Attn (one line each: name, company, street, town)<textarea id="a-attn" rows="3"></textarea></label>
 <label class="f">Warranty (years)<input id="a-yrs" inputmode="numeric"></label>
 <label class="f">Wind speed (MPH)<input id="a-mph" inputmode="numeric"></label>
+<label class="f" id="a-ht-l" hidden>Building height (ft)<input id="a-ht" inputmode="decimal" placeholder="e.g. 40"></label>
+<label class="f" id="a-att-l" hidden>Membrane attachment<select id="a-att"><option value="">As read from the spec</option><option value="mf">Mechanically fastened</option><option value="adh">Adhered</option></select></label>
 <label class="f" id="a-dist-l" hidden>Distance to coast or large body of water<select id="a-dist"><option value="">Not known</option><option value="far">More than 4 miles</option><option value="near">4 miles or less</option></select></label>
 </div>
-<p class="msg" id="a-fast" hidden>Rows marked <b>Added</b> are fastening patterns the spec did not give, taken from Carlisle's design tables and the Insulation Field Guide for this warranty and wind speed. Edit any of them; your changes are kept.</p>
+<p class="msg" id="a-fast" hidden>Lines marked <b>Pattern added</b> end with the seam, half-sheet or plate pattern the spec did not give, taken from Carlisle's design tables and the Insulation Field Guide for this warranty and wind speed. If you rewrite the added part, your wording is kept.</p>
 <p class="kv" id="a-sum"></p>
 <div id="a-opts"></div>
 </div>

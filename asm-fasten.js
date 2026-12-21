@@ -70,7 +70,34 @@ const SHEETS = { // field width (wide/narrow) and perimeter half-sheet width
   PVC: { wide: "10'", narrow: '81"', pw: { wide: "5'", narrow: '40.5"' }, all: "5'", tbl: 'Sure-Flex PVC/KEE HP Specification, Table IX' },
   EPDM: { wide: "10'", narrow: "8'", pw: { wide: "5' or 6.5'", narrow: "5'" }, all: "5' or 6.5'", tbl: 'EPDM Specification, Table IX/X' },
 };
-const COAST_NOTE = 'Within 4 miles of a coastline or large body of water: a minimum of 3 perimeter half sheets is required along every roof edge.';
+// FleeceBACK membranes mechanically fastened: FleeceBACK Specification 07/2026, Attachment II, Table IX (same counts as above)
+const FB_SHEETS = {
+  TPO: { wide: "12'", narrow: "12'", pw: { wide: "6'", narrow: "6'" }, all: "6'", tbl: 'FleeceBACK Specification, Attachment II, Table IX' },
+  PVC: { wide: "10'", narrow: "10'", pw: { wide: "5'", narrow: "5'" }, all: "5'", tbl: 'FleeceBACK Specification, Attachment II, Table IX' },
+  EPDM: { wide: "10'", narrow: "10'", pw: { wide: "5' (10' sheet fastened down the middle at 12\" o.c.)", narrow: "5' (10' sheet fastened down the middle at 12\" o.c.)" }, all: "5'", tbl: 'FleeceBACK Specification, Attachment II, Table IX' },
+};
+const COAST_NOTE = 'If the building is within 4 miles of a body of water, 3 perimeter half sheets minimum.';
+/* towns with some area within about 4 miles of the ocean, a bay, the Sound or a large river (NY metro, Long Island, NJ, CT shore).
+   Used only when the distance is not chosen: the letter then carries the coastal note. */
+const COAST_TOWNS = ('new york|manhattan|brooklyn|bronx|queens|staten island|long island city|astoria|flushing|jamaica|far rockaway|rockaway|howard beach|college point|whitestone|bayside|douglaston|' +
+  // Nassau
+  'valley stream|elmont|lynbrook|rockville centre|oceanside|island park|long beach|lido beach|point lookout|atlantic beach|lawrence|inwood|cedarhurst|woodmere|hewlett|far rockaway|east rockaway|baldwin|freeport|merrick|north merrick|bellmore|north bellmore|wantagh|seaford|massapequa|massapequa park|north massapequa|roosevelt|uniondale|hempstead|west hempstead|garden city|malverne|oceanside|' +
+  'great neck|kings point|port washington|manhasset|sands point|roslyn|glen cove|sea cliff|glen head|oyster bay|bayville|locust valley|mill neck|centre island|cove neck|syosset|jericho|east norwich|plainview|bethpage|hicksville|levittown|westbury|carle place|mineola|new hyde park|' +
+  // Suffolk
+  'amityville|copiague|lindenhurst|babylon|west babylon|north babylon|bay shore|brightwaters|islip|east islip|islip terrace|sayville|west sayville|oakdale|bohemia|holbrook|ronkonkoma|bayport|blue point|patchogue|east patchogue|medford|bellport|brookhaven|shirley|mastic|mastic beach|center moriches|east moriches|moriches|eastport|westhampton|westhampton beach|quogue|hampton bays|southampton|bridgehampton|sag harbor|east hampton|amagansett|montauk|riverhead|jamesport|mattituck|cutchogue|southold|greenport|orient|shelter island|wading river|shoreham|rocky point|sound beach|miller place|mount sinai|port jefferson|port jefferson station|setauket|east setauket|stony brook|st. james|saint james|smithtown|kings park|fort salonga|northport|east northport|centerport|greenlawn|huntington|huntington station|cold spring harbor|lloyd harbor|lloyd neck|halesite|commack|deer park|dix hills|melville|farmingdale|' +
+  // Westchester / Hudson
+  'yonkers|mount vernon|new rochelle|pelham|larchmont|mamaroneck|rye|rye brook|port chester|harrison|white plains|scarsdale|hastings-on-hudson|dobbs ferry|irvington|tarrytown|sleepy hollow|ossining|croton-on-hudson|peekskill|nyack|piermont|haverstraw|newburgh|beacon|poughkeepsie|kingston|' +
+  // New Jersey
+  'jersey city|hoboken|weehawken|union city|west new york|north bergen|edgewater|fort lee|bayonne|newark|elizabeth|linden|perth amboy|sayreville|south amboy|keyport|keansburg|atlantic highlands|highlands|sea bright|red bank|long branch|asbury park|belmar|point pleasant|toms river|seaside heights|lavallette|brick|bradley beach|ocean grove|spring lake|manasquan|' +
+  // Connecticut shore
+  'greenwich|stamford|darien|norwalk|westport|fairfield|bridgeport|stratford|milford|new haven|west haven|east haven|branford|guilford|madison|old saybrook|new london|groton|mystic').split('|');
+const WATER_WORDS = /\b(beach|bay|harbor|harbour|shore|shores|island|point|port|neck|haven|sound|cove|inlet|marina|landing|on-hudson|waterfront)\b/i;
+function coastalTown(loc) {
+  const t = String(loc || '').toLowerCase().replace(/\s+/g, ' ');
+  if (!t.trim()) return false;
+  if (WATER_WORDS.test(t)) return true;
+  return COAST_TOWNS.some(n => new RegExp('(^|[^a-z])' + n.replace(/[.]/g, '\\.') + '([^a-z]|$)').test(t));
+}
 const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
 
 const clean = s => String(s || '').replace(/[®™]/g, '').replace(/\s+/g, ' ').trim();
@@ -160,23 +187,28 @@ function areaRows(opt, ctx) {
   const deckF = F.find(f => /^deck/i.test(f.label));
   const dk = deckClass(deckF ? deckF.value : '');
   const hF = F.find(f => /height/i.test(f.label));
-  const ht = heightFt(hF ? hF.value : '') || ctx.height || 0;
+  const ht = +ctx.height || heightFt(hF ? hF.value : '') || 0;
   const hi = ht > 60 ? 1 : 0;
   const mem = [], layer = new Map(), notes = [];
   const thirty = years >= 26;
   const windTxt = ctx.mph ? `${ctx.mph} MPH` : '55 MPH (wind speed not stated)';
-  const htTxt = ht ? (ht > 100 ? 'over 100\'' : hi ? "61'-100'" : "up to 60'") : "up to 60' (height not stated)";
+  const htTxt = ht ? `${ht}' tall (${ht > 100 ? "over 100'" : hi ? "61'-100'" : "up to 60'"} row)` : "up to 60' (height not stated)";
 
   if (ht > 100) notes.push('Building over 100 ft tall: Carlisle must review the attachment before bidding.');
 
   /* ---- mechanically fastened membrane ---- */
-  const isMF = mm.att === 'mf' && !mm.metal;
+  const isMF = (ctx.att ? ctx.att === 'mf' : mm.att === 'mf') && !mm.metal;
   if (isMF && dk !== 'retro') {
-    const sh = SHEETS[fam] || SHEETS.TPO;
+    const fb = !!mm.fleece;
+    const sh = (fb ? FB_SHEETS : SHEETS)[fam] || SHEETS.TPO;
     const dkOk = !dk || dk === 'steel' || dk === 'wood' || dk === 'conc';
     const plate = fam === 'EPDM' ? 'Polymer Seam Plates' : 'Piranha Plates', fx = fam === 'EPDM' ? 'HP' : 'HP-X';
     const fastener = dk === 'conc' ? `Carlisle HD 14-10 or CD-10 Fasteners and ${plate}`
       : dk ? `Carlisle ${fx} Fasteners and ${plate}` : `Carlisle ${fx} Fasteners and ${plate} (HD 14-10 or CD-10 Fasteners into structural concrete)`;
+    // the fastener and plate the spec names, if it names one
+    const sm = /\b(HP-XTRA|HP-X|HP|HD 14-10|CD-10|Purlin)\s+(?:Fasteners?|Screws?)\s+(?:and|with)\s+(?:(?:\d+(?:-\d\/\d)?\s*(?:"|”|inch)\s*)?(?:HP\s+)?(?:Piranha(?:\s+XTRA)?|Polymer Seam|Seam Fastening|Seam|RhinoBond|Induction)\s+Plates?)/i.exec(clean(memF.value + ' ' + (ctx.text || '')));
+    const named = sm ? 'Carlisle ' + clean(sm[0]).replace(/\bfastener\b/i, 'Fasteners').replace(/\bplate\b/i, 'Plates') : '';
+    const fz = named || fastener;
     const xtra = fam === 'EPDM' ? 'HP-XTRA Fasteners and 2-3/8" Polymer Seam Plates' : 'HP-XTRA Fasteners and Piranha XTRA Plates';
     const src = `Carlisle ${sh.tbl}: ${windTxt}, building ${htTxt}${thirty ? ', 25/30-year' : ''}`;
     const memSays = statesSeamSpacing(memF.value, ctx.text);
@@ -185,7 +217,7 @@ function areaRows(opt, ctx) {
       mem.push({ label: 'Seam Fastening', value: `Seam fastener spacing and number of perimeter half sheets for ${dk === 'osb' ? 'an OSB' : 'a lightweight concrete, gypsum or Tectum'} deck are set by Carlisle ${dk === 'osb' ? 'Table X' : 'Table XI'} for the deck thickness (maximum 20-year warranty). Confirm with Carlisle before bidding.` });
     } else if (mfIdx(ctx.mph) >= 5) {
       const [s60, s100] = MF_ALL[mfIdx(ctx.mph) - 5];
-      if (!memSays) mem.push({ label: 'Seam Fastening', value: `All membrane sheets ${sh.all} wide (half sheets) across the entire roof, seams fastened with ${fastener} at ${hi ? s100 : s60}" o.c. (${src}).` });
+      if (!memSays) mem.push({ label: 'Seam Fastening', value: `All membrane sheets ${sh.all} wide (half sheets) across the entire roof, seams fastened ${hi ? s100 : s60}" o.c. with ${fz} (${src}).` });
     } else {
       const mv = clean(memF.value);
       const wantNarrow = /(?:^|[^\d.])8\s*(?:'|’|ft|feet|foot)|81\s*(?:"|”|inch)/i.test(mv) && !/(?:^|[^\d.])1[02]\s*(?:'|’|ft|feet|foot)/i.test(mv);
@@ -195,27 +227,26 @@ function areaRows(opt, ctx) {
       const add = thirty ? 1 : 0;
       let far = row[0] + add, near = row[1] + add;
       const spacing = row[2];
-      const fw = narrow ? sh.narrow : wide12 ? "12'" : sh.wide;
+      // FleeceBACK TPO: 12' field sheets up to 80 MPH, all 6' sheets at 90-100 MPH and for 30-year
+      const sw = (/(?:^|[^\d.])(8|10|12)\s*(?:'|’|ft|feet|foot)\s*(?:-?\s*0"?\s*)?wide/i.exec(mv) || [])[1];
+      const fw = fb ? (fam === 'TPO' && (mfIdx(ctx.mph) >= 3 || years >= 30) ? "6'" : sw ? sw + "'" : sh.wide) : narrow ? sh.narrow : wide12 ? "12'" : sh.wide;
       const pw = sh.pw[narrow ? 'narrow' : 'wide'];
-      if (!memSays) mem.push({ label: 'Seam Fastening', value: `${fw} wide field sheets, seams fastened with ${fastener} at ${spacing}" o.c.${row[3] ? ` (12" o.c. allowed with ${xtra}).` : ''} Perimeter half sheets fastened the same way (${src}).` });
+      if (!memSays) mem.push({ label: 'Seam Fastening', value: `${fw} wide field sheets, seams fastened ${spacing}" o.c. with ${fz}${row[3] ? ` (12" o.c. allowed with ${xtra})` : ''}.` });
       const d = ctx.dist || '';
-      let cnt, alt = '', psp = spacing;
+      // distance chosen: 4 miles or less = Carlisle's coastal column, never fewer than 3
+      let cnt, psp = spacing;
       if (d === 'near') { cnt = Math.max(near, 3); psp = row[4] || spacing; }
-      else if (d === 'far') cnt = far;
-      else {
-        cnt = far;
-        const nr = Math.max(near, 3), nsp = row[4] && row[4] !== spacing ? ` at ${row[4]}" o.c.` : '';
-        alt = ` Use ${nr}${nsp} if the building is 4 miles or less from a coastline or large body of water.`;
-      }
+      else cnt = far;
       if (!(stated && stated >= cnt)) {
-        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide) along every roof edge, parapet, expansion joint and penthouse wall, at ${psp}" o.c.${alt}${stated ? ` The spec shows ${stated}.` : ''}${fam !== 'EPDM' ? ` 10" Pressure-Sensitive RUSS down the center of the field sheet may be used to form the half sheets.` : ' 9" Pressure-Sensitive RUSS beneath the field sheets may be used in place of perimeter sheets.'}` });
+        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide), seams fastened ${psp}" o.c.${stated ? ` The spec shows ${stated}.` : ''}` });
       }
     }
-    mem.push({ label: 'Coastal Note', value: COAST_NOTE });
+    // distance not chosen and the town has shoreline nearby: note the 3-half-sheet minimum
+    if (!ctx.dist && coastalTown(ctx.location)) mem.push({ label: 'Coastal Note', value: COAST_NOTE });
   }
 
   /* ---- insulation and cover boards ---- */
-  if (mm.att === 'bal') return { mem, layer, notes };
+  if ((ctx.att || mm.att) === 'bal') return { mem, layer, notes };
   const lays = F.map((f, i) => ({ f, i })).filter(x => !x.f.auto && /insulation|cover ?board|thermal barrier|recover|roof board|underlayment|substrate/i.test(x.f.label) && !/vapor/i.test(x.f.label));
   if (!lays.length) return { mem, layer, notes };
   const recover = /\brecover\b|re-cover|over (?:the )?existing (?:roof|membrane|bur|built-up)/i.test(ctx.text || '') && !/tear[- ]?off|remove (?:all )?existing/i.test(ctx.text || '');
@@ -284,7 +315,10 @@ function areaRows(opt, ctx) {
       }
       if (isTop) topDone = true;
     }
-    if (txt) layer.set(x.i, { label: 'Plate Pattern', value: txt });
+    if (txt) {
+      txt = txt.replace(/^Top layer \(tapered\): /, 'Tapered: ').replace(/^Top layer: /, '');
+      layer.set(x.i, { label: 'Plate Pattern', value: txt.charAt(0).toUpperCase() + txt.slice(1) });
+    }
   });
   return { mem, layer, notes };
 }
@@ -292,33 +326,29 @@ function areaRows(opt, ctx) {
 /* add (or rebuild) the fastening rows on every roof area of a spec-made assembly */
 function addFastening(L, opts) {
   const o = opts || {};
-  const ctx = { years: o.years || (L.warranty && L.warranty.years) || '', mph: o.mph || (L.warranty && L.warranty.mph) || '', dist: o.dist || '', text: L.text || L.raw || '', height: o.height || 0 };
+  const ctx = { years: o.years || (L.warranty && L.warranty.years) || '', mph: o.mph || (L.warranty && L.warranty.mph) || '', dist: o.dist || '', att: o.att || '', location: o.location != null ? o.location : (L.location || ''), text: L.text || L.raw || '', height: o.height || 0 };
   const notes = [];
   for (const op of L.options) {
-    // rows added before are rebuilt; rows the user changed are kept in their place
-    const edited = op.fields.filter(f => f.auto === 'fasten' && f.edited);
-    const base = op.fields.filter(f => f.auto !== 'fasten');
-    const r = areaRows({ title: op.title, fields: base }, ctx);
-    let memI = base.findIndex(f => /^membrane$/i.test(f.label));
-    if (memI < 0) memI = base.findIndex(f => /membrane/i.test(f.label));
-    const seen = {}, anchors = base.map(f => { seen[f.label] = (seen[f.label] || 0) + 1; return f.label + '#' + seen[f.label]; });
-    const used = new Set();
-    const put = (out, row, anchor) => {
-      const e = edited.find(x => x.label === row.label && x.anchor === anchor && !used.has(x));
-      if (e) { used.add(e); out.push(e); } else out.push({ label: row.label, value: row.value, auto: 'fasten', anchor });
-    };
-    const out = [];
-    base.forEach((f, i) => {
-      out.push(f);
-      if (i === memI) for (const m of r.mem) put(out, m, 'mem');
-      const ly = r.layer.get(i); if (ly) put(out, ly, anchors[i]);
-    });
-    for (const e of edited) if (!used.has(e)) out.push(e);
-    op.fields = out;
+    // older versions added separate rows: drop them
+    op.fields = op.fields.filter(f => f.auto !== 'fasten');
+    // take back the text added last time; if the user rewrote it, leave that line alone
+    for (const f of op.fields) if (f.add) {
+      if (f.value.includes(f.add)) f.value = f.value.replace(' ' + f.add, '').replace(f.add, '').trim();
+      else f.keep = true;
+      delete f.add;
+    }
+    const r = areaRows({ title: op.title, fields: op.fields }, ctx);
+    let memI = op.fields.findIndex(f => /^membrane$/i.test(f.label));
+    if (memI < 0) memI = op.fields.findIndex(f => /membrane/i.test(f.label));
+    // no table or guide references in the letter (Gerard)
+    const noSrc = t => t.replace(/\s*\((?:Carlisle|Insulation Field Guide)\b[^()]*(?:\([^()]*\)[^()]*)*\)/g, '').replace(/\s+\./g, '.').trim();
+    const append = (f, txt) => { txt = txt && noSrc(txt); if (!f || f.keep || !txt) return; f.value = f.value.trim() + ' ' + txt; f.add = txt; };
+    if (memI >= 0) append(op.fields[memI], r.mem.map(m => m.value).join(' '));
+    r.layer.forEach((ly, i) => append(op.fields[i], ly.value));
     notes.push(...r.notes);
   }
   return [...new Set(notes)];
 }
 
-root.ASMF = { addFastening, areaRows, boardOf, inches, statedHalfSheets, statesSeamSpacing, COAST_NOTE };
+root.ASMF = { addFastening, areaRows, boardOf, inches, statedHalfSheets, statesSeamSpacing, coastalTown, COAST_NOTE };
 })(typeof self !== 'undefined' ? self : this);
