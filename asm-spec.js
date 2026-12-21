@@ -452,7 +452,7 @@ function configToLetter(lines, fileName) {
   const job = {}; let key = '';
   for (const l of lines.slice(0, hi >= 0 ? hi : 40)) {
     const t = clean(T(l));
-    if (/^(JOB NAME|JOB ADDRESS|CITY, STATE|CREATED BY|CREATED DATE|PROJECT NAME|BUILDING HEIGHT|WARRANTY|WIND SPEED)$/i.test(t)) { key = t.toUpperCase(); job[key] = ''; continue; }
+    if (/^(JOB NAME|JOB ADDRESS|CITY, STATE|DESIGN NAME|CREATED BY|CREATED DATE|PROJECT NAME|BUILDING HEIGHT|WARRANTY|WIND SPEED)$/i.test(t)) { key = t.toUpperCase(); job[key] = ''; continue; }
     if (/^S\s?Y\s?S\s?T\s?E\s?M/i.test(t)) { key = ''; continue; }
     if (key && job[key] !== undefined && t && !/Configurator/i.test(t)) job[key] = clean((job[key] + ' ' + t));
   }

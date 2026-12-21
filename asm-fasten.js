@@ -70,6 +70,12 @@ const SHEETS = { // field width (wide/narrow) and perimeter half-sheet width
   PVC: { wide: "10'", narrow: '81"', pw: { wide: "5'", narrow: '40.5"' }, all: "5'", tbl: 'Sure-Flex PVC/KEE HP Specification, Table IX' },
   EPDM: { wide: "10'", narrow: "8'", pw: { wide: "5' or 6.5'", narrow: "5'" }, all: "5' or 6.5'", tbl: 'EPDM Specification, Table IX/X' },
 };
+// FleeceBACK membranes mechanically fastened: FleeceBACK Specification 07/2026, Attachment II, Table IX (same counts as above)
+const FB_SHEETS = {
+  TPO: { wide: "12'", narrow: "12'", pw: { wide: "6'", narrow: "6'" }, all: "6'", tbl: 'FleeceBACK Specification, Attachment II, Table IX' },
+  PVC: { wide: "10'", narrow: "10'", pw: { wide: "5'", narrow: "5'" }, all: "5'", tbl: 'FleeceBACK Specification, Attachment II, Table IX' },
+  EPDM: { wide: "10'", narrow: "10'", pw: { wide: "5' (10' sheet fastened down the middle at 12\" o.c.)", narrow: "5' (10' sheet fastened down the middle at 12\" o.c.)" }, all: "5'", tbl: 'FleeceBACK Specification, Attachment II, Table IX' },
+};
 const COAST_NOTE = 'Within 4 miles of a coastline or large body of water: a minimum of 3 perimeter half sheets is required along every roof edge.';
 const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
 
@@ -172,7 +178,8 @@ function areaRows(opt, ctx) {
   /* ---- mechanically fastened membrane ---- */
   const isMF = (ctx.att ? ctx.att === 'mf' : mm.att === 'mf') && !mm.metal;
   if (isMF && dk !== 'retro') {
-    const sh = SHEETS[fam] || SHEETS.TPO;
+    const fb = !!mm.fleece;
+    const sh = (fb ? FB_SHEETS : SHEETS)[fam] || SHEETS.TPO;
     const dkOk = !dk || dk === 'steel' || dk === 'wood' || dk === 'conc';
     const plate = fam === 'EPDM' ? 'Polymer Seam Plates' : 'Piranha Plates', fx = fam === 'EPDM' ? 'HP' : 'HP-X';
     const fastener = dk === 'conc' ? `Carlisle HD 14-10 or CD-10 Fasteners and ${plate}`
@@ -199,7 +206,9 @@ function areaRows(opt, ctx) {
       const add = thirty ? 1 : 0;
       let far = row[0] + add, near = row[1] + add;
       const spacing = row[2];
-      const fw = narrow ? sh.narrow : wide12 ? "12'" : sh.wide;
+      // FleeceBACK TPO: 12' field sheets up to 80 MPH, all 6' sheets at 90-100 MPH and for 30-year
+      const sw = (/(?:^|[^\d.])(8|10|12)\s*(?:'|’|ft|feet|foot)\s*(?:-?\s*0"?\s*)?wide/i.exec(mv) || [])[1];
+      const fw = fb ? (fam === 'TPO' && (mfIdx(ctx.mph) >= 3 || years >= 30) ? "6'" : sw ? sw + "'" : sh.wide) : narrow ? sh.narrow : wide12 ? "12'" : sh.wide;
       const pw = sh.pw[narrow ? 'narrow' : 'wide'];
       if (!memSays) mem.push({ label: 'Seam Fastening', value: `${fw} wide field sheets, seams fastened with ${fz} at ${spacing}" o.c.${row[3] ? ` (12" o.c. allowed with ${xtra}).` : ''} Perimeter half sheets fastened the same way (${src}).` });
       const d = ctx.dist || '';
@@ -212,7 +221,7 @@ function areaRows(opt, ctx) {
         alt = ` Use ${nr}${nsp} if the building is 4 miles or less from a coastline or large body of water.`;
       }
       if (!(stated && stated >= cnt)) {
-        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide), seams fastened ${psp}" o.c. with ${fz}, along every roof edge, parapet, expansion joint and penthouse wall.${alt}${stated ? ` The spec shows ${stated}.` : ''}${fam !== 'EPDM' ? ` 10" Pressure-Sensitive RUSS down the center of the field sheet may be used to form the half sheets.` : ' 9" Pressure-Sensitive RUSS beneath the field sheets may be used in place of perimeter sheets.'}` });
+        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide), seams fastened ${psp}" o.c. with ${fz}, along every roof edge, parapet, expansion joint and penthouse wall.${alt}${stated ? ` The spec shows ${stated}.` : ''}${fb ? ' 9" Pressure-Sensitive RUSS beneath the field sheets at 12" o.c. may be used for perimeter securement.' : fam !== 'EPDM' ? ` 10" Pressure-Sensitive RUSS down the center of the field sheet may be used to form the half sheets.` : ' 9" Pressure-Sensitive RUSS beneath the field sheets may be used in place of perimeter sheets.'}` });
       }
     }
     mem.push({ label: 'Coastal Note', value: COAST_NOTE });
