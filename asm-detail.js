@@ -19,6 +19,39 @@ function guess(text) {
   return '';
 }
 
+/* read the user's title + notes for the assembly and the condition, e.g.
+   "TPO fully adhered / coverboard mechanically attached / two layers of 3" InsulBase / VapAir Seal MD / steel deck / TPO up and over the parapet / coping" */
+function parse(text) {
+  const out = {}, lines = String(text || '').split(/\n+|;|\.\s+/).map(l => l.trim()).filter(Boolean), all = lines.join(' \n ').toLowerCase();
+  const num = w => ({ one: 1, single: 1, two: 2, double: 2, three: 3 }[w] || +w);
+  const inch = l => { const f = l.match(/(\d+)\s*-\s*(\d+)\s*\/\s*(\d+)\s*(?:"|”|''|in\b|inch)/); if (f) return +f[1] + f[2] / f[3]; const q = l.match(/(\d+)\s*\/\s*(\d+)\s*(?:"|”|''|in\b|inch)/); if (q) return q[1] / q[2]; const m = l.match(/(\d+(?:\.\d+)?)\s*(?:"|”|''|in\b|in\.|inch)/); return m ? +m[1] : 0; };
+  if (/\bfleece/.test(all)) out.fleece = true;
+  const fam = all.match(/\b(tpo|pvc|epdm)\b/); if (fam) out.fam = fam[1].toUpperCase();
+  for (const raw of lines) {
+    const l = raw.toLowerCase();
+    const isBoard = /cover\s*-?\s*board|coverboard|\bhd\b|densdeck|dens deck|gypsum|recover(?:y)? board|securshield hd/.test(l);
+    const isIns = !isBoard && /insul|polyiso|\biso\b|insulbase|securshield|hp-h|\beps\b|\bxps\b/.test(l);
+    const isVb = /vap\s*-?\s*air|vapor (?:barrier|retarder)|air barrier|725\s*tr|sure-?mb|\bvb\b/.test(l);
+    const isMem = !isBoard && !isIns && !isVb && /\b(tpo|pvc|epdm|membrane)\b/.test(l);
+    if (isMem && /mechanically|\bmf\b|fastened/.test(l)) out.att = 'mf'; else if (isMem && /adhered/.test(l)) out.att = 'adhered';
+    if (isBoard) { const t = inch(l); out.cbT = t || 0.5; const nm = /securshield hd/.test(l) ? 'SecurShield HD' : /dens ?deck/.test(l) ? 'DensDeck Prime' : /gypsum/.test(l) ? 'gypsum cover board' : /\bhd\b/.test(l) ? 'HD polyiso cover board' : 'cover board'; out.cb = (t ? (t === 0.5 ? '1/2"' : t === 0.25 ? '1/4"' : t === 0.625 ? '5/8"' : t + '"') + ' ' : '') + nm; out.cbAtt = /mechanically|fastened|attached/.test(l) && !/adhered/.test(l) ? 'mf' : /adhered/.test(l) ? 'adhered' : out.cbAtt; }
+    if (isIns) {
+      const ly = l.match(/\(?\b(one|single|two|double|three|\d)\)?\s+layers?/); const n = ly ? num(ly[1]) : 1; const t = inch(l);
+      if (t) { out.insN = Math.max(1, Math.min(3, n)); out.insT = /total/.test(l) ? t : t * n; }
+      out.insName = /insulbase/.test(l) ? 'InsulBase polyiso' : /securshield/.test(l) ? 'SecurShield polyiso' : /hp-h/.test(l) ? 'HP-H polyiso' : /\beps\b/.test(l) ? 'EPS insulation' : /\bxps\b/.test(l) ? 'XPS insulation' : 'Polyiso insulation';
+    }
+    if (isVb) { out.vb = true; out.vbName = /vap\s*-?\s*air/.test(l) ? 'VapAir Seal MD' : /725/.test(l) ? '725TR air & vapor barrier' : /sure-?mb/.test(l) ? 'SureMB vapor barrier' : ''; }
+    if (/\bdeck\b/.test(l) && !isBoard) { if (/steel|metal/.test(l)) out.deck = 'steel'; else if (/concrete|cementitious/.test(l)) out.deck = 'concrete'; else if (/wood|plywood|osb/.test(l)) out.deck = 'wood'; }
+    if (/\bwall|parapet/.test(l)) { if (/stud|sheathing/.test(l)) out.wall = 'stud'; else if (/concrete/.test(l)) out.wall = 'concrete'; else if (/brick|masonry|cmu|block/.test(l)) out.wall = 'masonry'; }
+    const hh = l.match(/(\d+(?:\.\d+)?)\s*(?:"|”|in\.?|inch(?:es)?)\s*(?:high|tall|above|ht)/) || l.match(/(?:height|high)\D{0,12}(\d+(?:\.\d+)?)/); if (hh && !isIns && !isBoard) out.h = +hh[1];
+    const pd = l.match(/(\d+(?:\.\d+)?)\s*(?:"|”|in\.?|inch)\s*(?:dia|diameter|pipe|vent)/); if (pd) out.pipeD = +pd[1];
+  }
+  if (/coping|up and over|over the (?:top|parapet|wall)|over (?:top of )?(?:the )?(?:parapet|wall)/.test(all)) out.top = 'coping';
+  else if (/counter\s*-?\s*flash|reglet/.test(all)) out.top = 'counter';
+  else if (/termination bar|term bar|term\.? bar/.test(all)) out.top = 'termbar';
+  return out;
+}
+
 function names(s) {
   const f = s.fam || 'TPO', tp = f !== 'EPDM', brand = { EPDM: 'SURE-SEAL', TPO: 'SURE-WELD', PVC: 'SURE-FLEX' }[f] || 'SURE-WELD';
   return {
@@ -128,15 +161,16 @@ function field(D, G, x0, x1, o = {}) {
     const y0 = vbT + i * t, y1 = vbT + (i + 1) * t, last = i === s.insN - 1;
     D.insul(x0, x1, y0, y1, last ? (x => y1 - drop(x)) : null);
   }
+  if (s.cb && s.cbAtt === 'mf' && !o.drop) for (const fx of [x0 + (x1 - x0) * 0.55, x0 + (x1 - x0) * 0.9]) if (fx > x0 + 1 && fx < x1 - 0.5) D.fastener(fx, Z, s.deck === 'steel' ? -1.6 : -1.2, 1.6);
   if (s.cb) { if (o.drop) D.poly([[x0, Zi - drop(x0)], [x1, Zi - drop(x1)], [x1, Z - drop(x1)], [x0, Z - drop(x0)]], { w: 0.7 }); else D.board(x0, x1, Zi, Z); }
 }
 function fieldCalls(G, x, o = {}) { // callouts for the field layers at x
   const { s, N, vbT, Zi, Z } = G, d = o.drop || 0, out = [];
   out.push({ t: N.mem, x, y: Z + 0.1 - d });
   if (s.att === 'adhered') out.push({ t: N.adh, x: x + (o.dx || 2), y: Z + 0.02 - d });
-  if (s.cb) out.push({ t: String(s.cb).toUpperCase() + ' COVER BOARD', x: x + (o.dx || 2) * 2, y: (Zi + Z) / 2 - d });
+  if (s.cb) out.push({ t: String(s.cb).toUpperCase().replace(/\s*COVER\s*BOARD$/, '') + ' COVER BOARD' + (s.cbAtt === 'mf' ? ', MECHANICALLY ATTACHED WITH CARLISLE HP FASTENERS & 3" PLATES' : s.cbAtt === 'adhered' ? ', ADHERED' : ''), x: x + (o.dx || 2) * 2, y: (Zi + Z) / 2 - d });
   out.push({ t: `${s.insN > 1 ? `(${s.insN}) LAYERS ` : ''}${String(s.insName || 'POLYISO INSULATION').toUpperCase()}, ${fmtIn(s.insT)} TOTAL`, x: x + (o.dx || 2) * 3, y: vbT + s.insT * 0.4 - d * 0.5 });
-  if (s.vb) out.push({ t: 'VAPOR BARRIER', x: x + (o.dx || 2) * 4, y: vbT / 2 });
+  if (s.vb) out.push({ t: s.vbName ? String(s.vbName).toUpperCase() + (/barrier|retarder/i.test(s.vbName) ? '' : ' VAPOR BARRIER') : 'VAPOR BARRIER', x: x + (o.dx || 2) * 4, y: vbT / 2 });
   out.push({ t: { steel: 'STEEL ROOF DECK', concrete: 'CONCRETE ROOF DECK', wood: 'WOOD ROOF DECK' }[s.deck] || 'ROOF DECK', x: x + (o.dx || 2) * 5, y: s.deck === 'steel' ? -0.75 : s.deck === 'wood' ? -0.4 : -2 });
   return out;
 }
@@ -144,7 +178,7 @@ const fmtIn = v => { const w = Math.floor(v + 1e-6), f = v - w; const fr = f < 0
 
 /* ---------- parapet / wall ---------- */
 function parapetGeo(G) {
-  const { s, N, Z } = G, t = s.wall === 'stud' ? 6.6 : s.wall === 'concrete' ? 8 : 10, H = s.h, top = Z + H + (s.top === 'coping' ? 3 : 6), FR = 21;
+  const { s, N, Z } = G, t = s.wall === 'stud' ? 6.6 : s.wall === 'concrete' ? 8 : 10, H = s.h, top = s.top === 'coping' ? Z + Math.max(H, 6) - 3 : Z + H + 6, FR = 21;
   const yb = s.deck === 'concrete' ? -9 : -7;
   const fl = 0.14; // flashing offset from substrate
   G.ops.push(D => {
@@ -188,7 +222,7 @@ function parapetGeo(G) {
     }
     // splice of flashing to field membrane
     if (N.tp) D.weld(5.2, 6.8, Z + 0.06 + fl / 2); else D.rect(4, Z + 0.06, 3, fl, { fill: [0.3, 0.3, 0.3], w: 0.2 });
-    D.dimV(3.2, Z + 0.25, Z + H, `${fmtIn(H)}${H < 8 ? '' : ''} (8" MIN.)`);
+    if (s.top === 'coping') D.dimV(3.2, Z + 0.25, top + 3, `${fmtIn(top + 3 - Z)} TO TOP OF NAILER`); else D.dimV(3.2, Z + 0.25, Z + H, `${fmtIn(H)} (8" MIN.)`);
   });
   G.calls.push({ t: N.flash, x: 0.14, y: Z + H * 0.55 });
   G.calls.push({ t: N.wallAdh, x: 0.07, y: Z + H * 0.3 });
@@ -373,5 +407,5 @@ function titleBox(c, x, y, w, h, meta, s) {
   c.text(String(meta.code || '').toUpperCase(), x + (b + w) / 2, y + h - 10, 16, { align: 'center' });
 }
 
-root.DETAIL = { draw, guess, CONDS, names };
+root.DETAIL = { draw, guess, parse, CONDS, names };
 })(typeof self !== 'undefined' ? self : this);

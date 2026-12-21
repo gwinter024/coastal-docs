@@ -447,6 +447,7 @@ h1.hero .x,.lede .x{display:none}body.v-det h1.hero .d,body.v-det h1.hero .a,bod
 <label class="f">What's going on and what to do (one note per line)<textarea id="d-cdn" rows="4" placeholder="e.g. Existing brick wall, 18 in. high&#10;Run membrane up the wall and terminate with termination bar&#10;Counterflash with surface-mounted metal"></textarea></label>
 <div class="cdraw" id="d-dw">
 <p class="grp">Drawn detail</p>
+<p class="msg">Filled in from your title and notes (membrane, attachment, insulation, cover board, vapor barrier, deck, coping or termination). Change anything that is wrong.</p>
 <div class="grid">
 <label class="f">Draw it as<select id="d-dcond"><option value="">Don't draw it (use the picture or Carlisle detail)</option><option value="parapet">Parapet / wall flashing</option><option value="curb">Curb / rooftop unit</option><option value="pipe">Pipe penetration</option><option value="edge">Roof edge (metal edge)</option><option value="drain">Roof drain</option></select></label>
 <label class="f">Membrane<select id="d-dmem"><option value="EPDM">EPDM</option><option value="TPO" selected>TPO</option><option value="PVC">PVC</option><option value="FB-EPDM">FleeceBACK EPDM</option><option value="FB-TPO">FleeceBACK TPO</option><option value="FB-PVC">FleeceBACK PVC</option></select></label>
@@ -460,7 +461,8 @@ h1.hero .x,.lede .x{display:none}body.v-det h1.hero .d,body.v-det h1.hero .a,bod
 <label class="f" data-c="any">Insulation total thickness (in.)<input id="d-dinst" inputmode="decimal" value="3"></label>
 <label class="f" data-c="any">Insulation layers<select id="d-dinsn"><option>1</option><option selected>2</option><option>3</option></select></label>
 <label class="f" data-c="any">Cover board<input id="d-dcb" placeholder="e.g. 1/2&quot; SecurShield HD (blank = none)"></label>
-<label class="f" data-c="any">Vapor barrier<select id="d-dvb"><option value="">None</option><option value="1">Yes</option></select></label>
+<label class="f" data-c="any">Cover board attachment<select id="d-dcbatt"><option value="">Not shown</option><option value="mf">Mechanically attached</option><option value="adhered">Adhered</option></select></label>
+<label class="f" data-c="any">Vapor barrier<input id="d-dvb" placeholder="e.g. VapAir Seal MD (blank = none)"></label>
 </div>
 <label class="chk" id="d-dskw" hidden><input type="checkbox" id="d-dsk"> Also put my sketch small in the corner for reference</label>
 </div>

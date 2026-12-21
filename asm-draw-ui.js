@@ -290,7 +290,7 @@ function cdOpen(m, where = 'set') {
   if (CX.where !== where) { cdClose(); CX.src = null; $('d-cdpw').hidden = true; ['d-cdp', 'd-cdi'].forEach(id => { $(id).classList.remove('has'); $(id + '-s').textContent = ''; }); $('d-cdp-n').textContent = "PDF from the architect (detail sheets like A-501)"; $('d-cdi-n').textContent = 'Take a photo or pick a file (JPG, PNG or PDF)'; }
   CX.where = where; (where === 'one' ? $('x-cdhost') : $('d-cdc')).appendChild($('d-cdf')); $('d-cdbtns').hidden = where === 'one';
   CX.mode = m; CX.box = null; CX.img = null; CX.rot = 0; $('d-cdiw').hidden = true;
-  CX.condTouched = false; dwFill(); $('d-dcond').value = m === 'img' ? 'parapet' : ''; dwGuess(); dwShow();
+  CX.condTouched = false; CX.touched = {}; dwFill(); $('d-dcond').value = m === 'img' ? 'parapet' : ''; dwGuess(); dwShow();
   document.querySelectorAll('#d-cdm [data-m], #x-cdm [data-m]').forEach(b => b.setAttribute('aria-pressed', b.closest('#' + (where === 'one' ? 'x' : 'd') + '-cdm') && b.dataset.m === m));
   xReady();
   $('d-cdf').hidden = false; $('d-cdh').textContent = CD_HINT[m]; $('d-cd-plan').hidden = m !== 'plan'; $('d-cd-img').hidden = m !== 'img'; $('d-cdiw').hidden = true; msg('d-cdmsg', '');
@@ -300,7 +300,7 @@ function cdOpen(m, where = 'set') {
 $('d-cdm').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) cdOpen(b.dataset.m, 'set'); });
 $('x-cdm').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) cdOpen(b.dataset.m, 'one'); });
 /* drawn detail: what to draw and the roof assembly under it */
-const DW = { cond: 'd-dcond', mem: 'd-dmem', h: 'd-dh', wall: 'd-dwall', top: 'd-dtop', pipeD: 'd-dpipe', att: 'd-datt', deck: 'd-ddeck', insName: 'd-dinsname', insT: 'd-dinst', insN: 'd-dinsn', cb: 'd-dcb', vb: 'd-dvb' };
+const DW = { cond: 'd-dcond', mem: 'd-dmem', h: 'd-dh', wall: 'd-dwall', top: 'd-dtop', pipeD: 'd-dpipe', att: 'd-datt', deck: 'd-ddeck', insName: 'd-dinsname', insT: 'd-dinst', insN: 'd-dinsn', cb: 'd-dcb', cbAtt: 'd-dcbatt', vb: 'd-dvb' };
 function dwShow() { const c = $('d-dcond').value; document.querySelectorAll('#d-dw [data-c]').forEach(el => { el.hidden = !c || !(el.dataset.c === 'any' || el.dataset.c.split(' ').includes(c)); }); $('d-dskw').hidden = !c || CX.mode !== 'img'; }
 function dwFill() { // shop drawings: from the letter; custom detail tab: last values used on this device
   const sv = load('cd_det_draw', {});
@@ -311,18 +311,26 @@ function dwFill() { // shop drawings: from the letter; custom detail tab: last v
     $('d-datt').value = /mechanically/i.test(D.lay.memText || '') ? 'mf' : 'adhered';
     if (dk) $('d-ddeck').value = dk.concrete ? 'concrete' : dk.wood ? 'wood' : 'steel';
     if (ins.length) { $('d-dinst').value = Math.round(ins.reduce((a, l) => a + (l.th || 0), 0) * 100) / 100; $('d-dinsn').value = String(Math.min(3, ins.length)); $('d-dinsname').value = ins[0].t.replace(/^[\d.]+"\s*/, '').replace(/\s+-\s+.*$/, ''); }
-    $('d-dcb').value = cb ? cb.t.replace(/\s*\(4x8 boards\)/i, '') : ''; $('d-dvb').value = L.some(l => l.k === 'vb') ? '1' : '';
+    $('d-dcb').value = cb ? cb.t.replace(/\s*\(4x8 boards\)/i, '') : ''; $('d-dcbatt').value = cb && cb.att ? (/mechanically/i.test(cb.att) ? 'mf' : /adhered/i.test(cb.att) ? 'adhered' : '') : ''; const vb = L.find(l => l.k === 'vb'); $('d-dvb').value = vb ? vb.t : '';
   }
 }
 function dwSpec() {
   const v = {}; for (const [k, id] of Object.entries(DW)) v[k] = $(id).value; if (!v.cond) return null;
   const sv = { ...v }; delete sv.cond; save('cd_det_draw', sv);
   const cbT = (() => { const m = String(v.cb).match(/(\d+)\s*\/\s*(\d+)|(\d+(?:\.\d+)?)\s*(?:"|in)/); return m ? (m[1] ? m[1] / m[2] : +m[3]) : 0.5; })();
-  return { cond: v.cond, fam: v.mem.replace('FB-', ''), fleece: /^FB-/.test(v.mem), att: v.att, deck: v.deck, insT: parseFloat(v.insT) || 3, insN: +v.insN || 1, insName: v.insName.trim() || 'Polyiso insulation', cb: v.cb.trim(), cbT, vb: !!v.vb, h: parseFloat(v.h) || 12, wall: v.wall, top: v.top, pipeD: parseFloat(v.pipeD) || 4 };
+  return { cond: v.cond, fam: v.mem.replace('FB-', ''), fleece: /^FB-/.test(v.mem), att: v.att, deck: v.deck, insT: parseFloat(v.insT) || 3, insN: +v.insN || 1, insName: v.insName.trim() || 'Polyiso insulation', cb: v.cb.trim(), cbT, cbAtt: v.cbAtt, vb: !!v.vb.trim(), vbName: /^(1|yes)$/i.test(v.vb.trim()) ? '' : v.vb.trim(), h: parseFloat(v.h) || 12, wall: v.wall, top: v.top, pipeD: parseFloat(v.pipeD) || 4 };
 }
 $('d-dcond').addEventListener('change', () => { CX.condTouched = true; dwShow(); });
+Object.entries(DW).forEach(([k, id]) => { if (k !== 'cond') $(id).addEventListener('change', () => { CX.touched[k] = true; }); });
+function dwApplyNotes() { // what the user wrote wins over the defaults, but not over a field they changed by hand
+  if (!self.DETAIL) return; const p = DETAIL.parse($('d-cdt').value + '\n' + $('d-cdn').value), T = CX.touched || {};
+  const set = (k, v) => { if (v == null || v === '' || T[k]) return; $(DW[k]).value = String(v); };
+  if (p.fam || p.fleece) { const cur = $('d-dmem').value, fam = p.fam || cur.replace('FB-', ''); set('mem', (p.fleece ? 'FB-' : '') + fam); }
+  set('att', p.att); set('deck', p.deck); set('wall', p.wall); set('top', p.top); set('h', p.h); set('pipeD', p.pipeD);
+  set('insT', p.insT); set('insN', p.insN); set('insName', p.insName); set('cb', p.cb); set('cbAtt', p.cbAtt); if (p.vb) set('vb', p.vbName || 'Vapor barrier');
+}
 $('d-dmem').addEventListener('change', () => cdSuggest());
-function dwGuess() { if (CX.condTouched || !self.DETAIL) return; const g = DETAIL.guess($('d-cdt').value + ' ' + $('d-cdn').value); if (g) { $('d-dcond').value = g; dwShow(); } }
+function dwGuess() { dwApplyNotes(); if (CX.condTouched || !self.DETAIL) return; const g = DETAIL.guess($('d-cdt').value + ' ' + $('d-cdn').value); if (g) { $('d-dcond').value = g; dwShow(); } }
 ['d-cdt', 'd-cdn'].forEach(id => $(id).addEventListener('input', dwGuess));
 function cdClose() { CX.mode = null; $('d-cdf').hidden = true; ['d-cdt', 'd-cdn', 'd-cdr'].forEach(id => $(id).value = ''); $('d-cdsim').value = ''; document.querySelectorAll('#d-cdm [data-m], #x-cdm [data-m]').forEach(b => b.setAttribute('aria-pressed', false)); xReady(); }
 $('d-cdx').addEventListener('click', cdClose);
@@ -381,6 +389,7 @@ $('d-cdrot').addEventListener('click', () => { CX.rot = (CX.rot + 1) % 4; cdPrev
 async function cdCollect() {
   const title = $('d-cdt').value.trim(), notes = $('d-cdn').value.trim(), simId = $('d-cdsim').value, sim = simId ? CD_LIST().find(d => d.id === simId) : null;
   if (!title) { msg('d-cdmsg', 'Give the detail a title.', true); $('d-cdt').focus(); return null; }
+  dwApplyNotes();
   const cd = { mode: CX.mode, title, notes, ref: $('d-cdr').value.trim(), simId, simName: sim ? sim.n : '', draw: dwSpec() };
   try {
     if (CX.mode === 'plan' && !cd.draw) { if (!CX.src || !CX.box) { msg('d-cdmsg', 'Open the plan sheet and draw a box around the detail first.', true); return null; } msg('d-cdmsg', 'Cutting out the detail…'); cd.img = await cdCrop(); }
