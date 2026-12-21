@@ -72,7 +72,12 @@ async function readLetter(file) {
     if (!isDocx && !isPdf) throw new Error('Drop a PDF or a Word (.docx) file.');
     const bytes = new Uint8Array(await file.arrayBuffer());
     let L; S.pages = null; S.plan = null; S.letter = null; $('c-chk').hidden = true;
-    if (isDocx) { const dl = await SPEC.docxLines(JSZip, bytes); L = SPEC.specToLetter(dl, file.name); S.pages = [L.text || '']; }
+    if (isDocx) {
+      const dl = await SPEC.docxLines(JSZip, bytes);
+      // a Word copy of an assembly letter (such as a Roof Assembly this app wrote) reads as a letter
+      if (SPEC.isLetter(dl.map(x => x.t).join('\n'))) { L = ASM.parseLetter(await SPEC.docxLetterLines(JSZip, bytes)); S.pages = [L.raw]; }
+      else { L = SPEC.specToLetter(dl, file.name); S.pages = [L.text || '']; }
+    }
     else {
       const pg = await pdfText(bytes);
       S.pages = pg.map(items => items.map(it => it.str).join(' '));
@@ -89,7 +94,7 @@ async function readLetter(file) {
     }
     const fromSpec = L.src === 'spec';
     if (!L.options.length || !L.options[0].fields.length) throw new Error(fromSpec ? 'No roof assembly found in this file.' : 'No assembly found in this PDF. If it is a scan (a picture of the letter), ask Carlisle for the original PDF.');
-    S.letter = L; S.bytes = fromSpec ? null : bytes; S.name = file.name; S.file = file; S.extras = []; S.outs = []; S.fromSpec = fromSpec;
+    S.letter = L; S.bytes = fromSpec || isDocx ? null : bytes; S.name = file.name; S.file = file; S.extras = []; S.outs = []; S.fromSpec = fromSpec;
     // "Option 1 / Option 2" are alternatives: start with the first. Deck areas: take them all.
     S.sel = L.options.length > 1 && L.options.every(o => /^option/i.test(o.title)) ? [0] : L.options.map((_, i) => i);
     $('dropt').textContent = file.name;
@@ -163,10 +168,15 @@ $('o-chk').addEventListener('change', () => {
 $('chk-save').addEventListener('click', async () => { try { await saveOut(await chkReport()); } catch (e) { $('lmsg').className = 'msg err'; $('lmsg').textContent = 'Could not make the check report: ' + ((e && e.message) || e); } });
 
 /* ---------- review ---------- */
+// grow each box to its text (no big empty boxes on a laptop, no hidden text on a phone)
+const fit = t => { if (!t.offsetParent) return; t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; };
+const fitAll = () => requestAnimationFrame(() => document.querySelectorAll('#a-opts textarea').forEach(fit));
+addEventListener('resize', fitAll);
 function renderOpts() {
   const L = S.letter;
   $('a-opts').innerHTML = L.options.map((o, i) => `<div class="opt"><label><input type="checkbox" data-opt="${i}" ${S.sel.includes(i) ? 'checked' : ''}>${esc(o.title)}</label>
     ${o.fields.map((f, j) => `<div class="fld${f.add ? ' auto' : ''}"><b>${esc(f.label)}${f.add ? ' <small>Pattern added</small>' : ''}</b><textarea rows="${Math.min(6, Math.max(1, Math.ceil(f.value.length / 42)))}" id="fv-${i}-${j}" data-o="${i}" data-f="${j}" aria-label="${esc(o.title + ' ' + f.label)}">${esc(f.value)}</textarea></div>`).join('')}</div>`).join('');
+  fitAll();
 }
 $('a-opts').addEventListener('change', e => {
   const c = e.target.closest('[data-opt]'); if (!c) return;
@@ -178,7 +188,7 @@ let tm;
 $('a-opts').addEventListener('input', e => {
   const t = e.target.closest('textarea[data-o]'); if (!t) return;
   const fd = S.letter.options[+t.dataset.o].fields[+t.dataset.f];
-  fd.value = t.value; if (fd.auto) fd.edited = true;
+  fd.value = t.value; if (fd.auto) fd.edited = true; fit(t);
   clearTimeout(tm); tm = setTimeout(() => refresh(true), 400);
 });
 ['a-yrs', 'a-mph'].forEach(id => $(id).addEventListener('input', () => refresh(false)));
@@ -335,6 +345,7 @@ const ASM_PDF = ao => SPEC.assemblyPdf(PDFLib, S.letter, ao);
 $('go').addEventListener('click', async () => {
   if (!S.letter || !S.sel.length) { $('gmsg').className = 'msg err'; $('gmsg').textContent = 'Read a letter and tick at least one assembly first.'; return; }
   const rep = { name: $('r-name').value.trim(), company: $('r-co').value.trim(), phone: $('r-ph').value.trim(), email: $('r-em').value.trim() };
+  if (!$('a-proj').value.trim()) { $('gmsg').className = 'msg err'; $('gmsg').textContent = 'Type the project name in step 1 first. It goes on every page and in the file names.'; $('a-proj').focus(); return; }
   const need = [['r-name', 'name'], ['r-ph', 'phone'], ['r-em', 'email']].filter(([id]) => !$(id).value.trim());
   if (need.length) { $('gmsg').className = 'msg err'; $('gmsg').textContent = 'Add your ' + need.map(x => x[1]).join(', ') + ' under "Your contact info" first. It goes next to Carlisle in the spec and on the submittal cover.'; $(need[0][0]).focus(); return; }
   const btn = $('go'); btn.disabled = true; $('outs').innerHTML = ''; S.outs = [];
@@ -345,7 +356,8 @@ $('go').addEventListener('click', async () => {
     L.project = $('a-proj').value.trim(); L.location = $('a-loc').value.trim(); L.date = $('a-date').value.trim();
     const base = fname(L.project);
     let asmPdf = null;
-    if (S.fromSpec && (o.asm || o.sub)) {
+    // a letter read from Word has no PDF to put in the submittal: write it out as a Roof Assembly PDF
+    if ((S.fromSpec && (o.asm || o.sub)) || (!S.fromSpec && !S.bytes && o.sub)) {
       // Coastal letterhead: logo and address from the shop drawing title block settings (saved on this device)
       let tb = {}; try { tb = JSON.parse(localStorage.getItem('cd_drw_tb') || '{}'); } catch (e) { }
       let logo = null;
@@ -354,7 +366,7 @@ $('go').addEventListener('click', async () => {
       const attn = $('a-attn').value.split('\n').map(t => t.trim()).filter(Boolean);
       const ao = { contact: Object.assign({ addr: tb.addr || '' }, rep), years: a.years, mph: a.mph, date: L.date || longDate(), only: S.sel, attn, logo };
       asmPdf = await ASM_PDF(ao);
-      if (o.asm) {
+      if (o.asm && S.fromSpec) {
         prog(0.02, 'Writing the roof assembly letter…');
         const blob = new Blob([await SPEC.assemblyDocx(JSZip, L, ao)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
         S.outs.push({ name: `${base} - Roof Assembly.docx`, blob, label: 'Roof assembly (Word)' });
@@ -379,7 +391,7 @@ $('go').addEventListener('click', async () => {
       const docs = CD.docs();
       const list = [];
       if (S.app) list.push({ title: S.app.title, bytes: S.app.bytes });
-      if (S.fromSpec) list.push({ title: 'Roof Assembly', bytes: asmPdf }); else list.push({ title: 'Assembly Letter', bytes: S.bytes });
+      if (S.fromSpec) list.push({ title: 'Roof Assembly', bytes: asmPdf }); else list.push({ title: L.own || !S.bytes ? 'Roof Assembly' : 'Assembly Letter', bytes: S.bytes || asmPdf });
       const w = docs.find(d => d.id === S.war); if (w) list.push({ title: w.n, doc: w });
       for (const x of S.items) {
         if (!x.on || !x.doc) continue;

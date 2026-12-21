@@ -18,7 +18,7 @@ $('tab-drw').addEventListener('click', () => show(true));
 addEventListener('hashchange', () => { if (location.hash === '#drawings') show(true); else { document.body.classList.remove('v-drw'); $('tab-drw').setAttribute('aria-selected', false); } });
 
 let L = null;
-function script(src) { return new Promise((ok, no) => { if ([...document.scripts].some(s => s.src.endsWith(src))) { const t = setInterval(() => { if ((src.includes('pdf.min') && self.pdfjsLib) || (src.includes('pdf-lib') && self.PDFLib)) { clearInterval(t); ok(); } }, 50); setTimeout(() => { clearInterval(t); ok(); }, 15000); return; } const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
+function script(src) { return new Promise((ok, no) => { if ([...document.scripts].some(s => s.src.endsWith(src))) { const t = setInterval(() => { if ((src.includes('pdf.min') && self.pdfjsLib) || (src.includes('pdf-lib') && self.PDFLib) || (src.includes('jszip') && self.JSZip)) { clearInterval(t); ok(); } }, 50); setTimeout(() => { clearInterval(t); ok(); }, 15000); return; } const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
 function libs() {
   L = L || Promise.all([self.pdfjsLib ? 0 : script('vendor/pdf.min.js'), self.PDFLib ? 0 : script('vendor/pdf-lib.min.js'), fetch('assets.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))])
     .then(([, , assets]) => { self.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js'; return { assets }; }).catch(e => { L = null; throw e; });
@@ -41,9 +41,21 @@ const setFile = (id, name, note) => { $(id).classList.add('has'); $(id + '-n').t
 pick('d-let', async f => {
   try {
     msg('d-msg', 'Reading the letter…');
-    const { pdf } = await openPdf(f); const pages = [];
-    for (let i = 1; i <= pdf.numPages; i++) { const p = await pdf.getPage(i); const tc = await p.getTextContent(); pages.push(tc.items.map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width }))); }
-    const Lt = ASM.parseLetter(ASM.toLines(pages)); if (!Lt.options.length) throw new Error('No roof assembly found in this PDF. Is it a Carlisle assembly letter?');
+    let Lt;
+    if (/\.docx$/i.test(f.name) || /wordprocessingml/.test(f.type)) {
+      // Word: a Roof Assembly letter or a spec
+      if (!self.JSZip) await script('vendor/jszip.min.js');
+      const bytes = new Uint8Array(await f.arrayBuffer()); const dl = await SPEC.docxLines(JSZip, bytes);
+      Lt = SPEC.isLetter(dl.map(x => x.t).join('\n')) ? ASM.parseLetter(await SPEC.docxLetterLines(JSZip, bytes)) : SPEC.specToLetter(dl, f.name);
+    } else {
+      const { pdf } = await openPdf(f); const pages = [];
+      for (let i = 1; i <= pdf.numPages; i++) { const p = await pdf.getPage(i); const tc = await p.getTextContent(); pages.push(tc.items.map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width }))); }
+      const lines = ASM.toLines(pages), txt = lines.map(l => l.text).join('\n');
+      if (!txt.trim()) throw new Error('No text found in this PDF. If it is a scan (a picture), ask for the original PDF.');
+      // a Carlisle letter, a Roof Assembly from this app, a RADIUS configurator or a spec
+      Lt = SPEC.isConfigurator(txt) ? SPEC.configToLetter(lines, f.name) : SPEC.isLetter(txt) ? ASM.parseLetter(lines) : SPEC.specToLetter(SPEC.pdfLines(lines), f.name);
+    }
+    if (!Lt.options.length || !Lt.options[0].fields.length) throw new Error('No roof assembly found in this file. Use a Carlisle assembly letter, a Roof Assembly from the Make documents tab, a configurator or a spec.');
     D.letter = Lt; D.opt = 0; D.letFile = f;
     const pr = (Lt.project || '').split(/,\s*/); $('d-proj').value = pr.length > 2 ? pr.slice(0, -2).join(', ') : pr[0] || ''; $('d-loc').value = pr.length > 2 ? pr.slice(-2).join(', ') : pr.slice(1).join(', '); if (!$('d-loc').value && Lt.location) $('d-loc').value = Lt.location;
     $('d-yrs').value = Lt.warranty.years || ''; $('d-mph').value = Lt.warranty.mph || '';
@@ -492,7 +504,7 @@ $('x-go').addEventListener('click', async () => {
   const btn = $('x-go'); btn.disabled = true; $('x-outs').innerHTML = '';
   try {
     msg('x-gmsg', 'Getting things ready…'); const { assets } = await libs();
-    const cd = await cdCollect(); if (!cd) { msg('x-gmsg', 'Check the detail above.', true); return; }
+    const cd = await cdCollect(); if (!cd) { msg('x-gmsg', ($('d-cdmsg').textContent || 'Check the detail above.') + ' (see step 1)', true); return; }
     let base = null, warn = '';
     if (cd.simId && cd.mode === 'desc' && !cd.draw) { msg('x-gmsg', 'Getting the Carlisle detail…'); const d = CD_LIST().find(x => x.id === cd.simId); base = d && await getDoc(d, assets); if (!base) warn = ' The similar Carlisle detail could not be downloaded, so the drawing area is blank.'; }
     const SET = load('cd_asm_set', {}), size = $('x-size').value === '11x8.5' ? [11, 8.5] : [17, 11];

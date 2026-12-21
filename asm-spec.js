@@ -34,10 +34,36 @@ async function docxLines(JSZip, bytes) {
   }
   return out;
 }
+// A Word copy of an assembly letter (e.g. a Roof Assembly .docx this app wrote) as letter lines:
+// "Label:<tab>value" paragraphs get a label column and a value column so ASM.parseLetter reads them like the PDF.
+async function docxLetterLines(JSZip, bytes) {
+  const z = await JSZip.loadAsync(bytes);
+  const xml = await z.file('word/document.xml').async('string');
+  const un = t => t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+  const out = [];
+  for (const p of xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || []) {
+    let t = '';
+    for (const r of p.match(/<w:r[ >][\s\S]*?<\/w:r>/g) || []) {
+      if (/<w:vanish\/>/.test(r)) continue;
+      if (/<w:tab\/>/.test(r)) t += '\t';
+      t += (r.match(/<w:t[^>]*>[^<]*<\/w:t>/g) || []).map(x => un(x.replace(/<[^>]+>/g, ''))).join('');
+    }
+    if (!t.trim()) continue;
+    const parts = t.split('\t').map(x => clean(x));
+    const segs = [];
+    if (parts[0]) segs.push({ x: 72, w: 100, str: parts[0] });
+    const rest = clean(parts.slice(1).join(' '));
+    if (rest) segs.push({ x: parts[0] && !/:$/.test(parts[0]) ? 110 : 200, w: 300, str: rest });
+    out.push({ page: 0, y: 0, x: segs[0].x, segs, text: clean(segs.map(x => x.str).join(' ')) });
+  }
+  return out;
+}
 function pdfLines(lines) { return lines.map(l => ({ t: l.text, st: '' })); }
 
 // A Carlisle assembly letter (as opposed to a spec)?
-function isLetter(text) { return /considered for (issuance of )?warranty|considered for warranty issuance|acknowledge[s]? (that )?the following/i.test(text) && /Carlisle SynTec/i.test(text) && text.length < 12000; }
+// Also true for the Roof Assembly letters this app writes (same layout), so they read back exactly.
+// Words can wrap onto the next line, so match any whitespace between them.
+function isLetter(text) { return /considered\s+for\s+(issuance\s+of\s+)?warranty|considered\s+for\s+warranty\s+issuance|acknowledge[s]?\s+(that\s+)?the\s+following/i.test(text) && /Carlisle\s+SynTec/i.test(text) && text.length < 12000; }
 
 /* ---------- 2. Spec -> assembly ---------- */
 const COVER = /HD\b|HD Plus|DEXcell|DensDeck|SECUROCK|gypsum|cover ?board|recovery board/i;
@@ -441,7 +467,7 @@ function specToLetter(lines, fileName) {
   if (memVal && years) memVal = cap(fixMil(memVal, years, notes));
   const options = areas.map(a => {
     const f = [];
-    if (hm) f.push({ label: 'Building Height', value: 'Approximately ' + clean(hm[1]).replace(/[.,]$/, '') + ' tall.' });
+    if (hm) f.push({ label: 'Building Height', value: 'Approximately ' + clean(hm[1]).replace(/[.,]$/, '').replace(/^approximately\s+/i, '').replace(/\s+(tall|high)$/i, '') + ' tall.' });
     if (req.uplift) f.push({ label: 'Uplift Pressures', value: req.uplift });
     if (req.fm) f.push({ label: 'FM Approval', value: req.fm });
     if (req.ul) f.push({ label: 'Fire Rating', value: req.ul });
@@ -783,6 +809,6 @@ function checkModel(L, chk, scope, opts) {
   return { num: 'Carlisle Check', title: 'CARLISLE REQUIREMENTS CHECK', fam: '', model: M };
 }
 
-const SPEC = { isPlanSet, checkSpec, planScope, checkModel, docxLines, pdfLines, isLetter, specToLetter, isConfigurator, configToLetter, letterBlocks, assemblyPdf, assemblyDocx, systemDesign };
+const SPEC = { docxLetterLines, isPlanSet, checkSpec, planScope, checkModel, docxLines, pdfLines, isLetter, specToLetter, isConfigurator, configToLetter, letterBlocks, assemblyPdf, assemblyDocx, systemDesign };
 if (typeof module !== 'undefined' && module.exports) module.exports = SPEC; else root.SPEC = SPEC;
 })(typeof self !== 'undefined' ? self : this);
