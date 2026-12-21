@@ -160,12 +160,12 @@ function areaRows(opt, ctx) {
   const deckF = F.find(f => /^deck/i.test(f.label));
   const dk = deckClass(deckF ? deckF.value : '');
   const hF = F.find(f => /height/i.test(f.label));
-  const ht = heightFt(hF ? hF.value : '') || ctx.height || 0;
+  const ht = +ctx.height || heightFt(hF ? hF.value : '') || 0;
   const hi = ht > 60 ? 1 : 0;
   const mem = [], layer = new Map(), notes = [];
   const thirty = years >= 26;
   const windTxt = ctx.mph ? `${ctx.mph} MPH` : '55 MPH (wind speed not stated)';
-  const htTxt = ht ? (ht > 100 ? 'over 100\'' : hi ? "61'-100'" : "up to 60'") : "up to 60' (height not stated)";
+  const htTxt = ht ? `${ht}' tall (${ht > 100 ? "over 100'" : hi ? "61'-100'" : "up to 60'"} row)` : "up to 60' (height not stated)";
 
   if (ht > 100) notes.push('Building over 100 ft tall: Carlisle must review the attachment before bidding.');
 

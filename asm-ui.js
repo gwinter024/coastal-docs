@@ -85,7 +85,7 @@ async function readLetter(file) {
       const lines = ASM.toLines(pg);
       const txt = lines.map(l => l.text).join('\n');
       if (!txt.trim()) throw new Error('No text found in this PDF. If it is a scan (a picture), ask for the original PDF or the Word file.');
-      L = SPEC.isLetter(txt) ? ASM.parseLetter(lines) : SPEC.specToLetter(SPEC.pdfLines(lines), file.name);
+      L = SPEC.isConfigurator(txt) ? SPEC.configToLetter(lines, file.name) : SPEC.isLetter(txt) ? ASM.parseLetter(lines) : SPEC.specToLetter(SPEC.pdfLines(lines), file.name);
     }
     const fromSpec = L.src === 'spec';
     if (!L.options.length || !L.options[0].fields.length) throw new Error(fromSpec ? 'No roof assembly found in this file.' : 'No assembly found in this PDF. If it is a scan (a picture of the letter), ask Carlisle for the original PDF.');
@@ -99,12 +99,13 @@ async function readLetter(file) {
     if (fromSpec) { $('o-asm').checked = true; $('o-spec').checked = false; $('o-sub').checked = false; } else { $('o-asm').checked = false; restoreOut(); }
     outUI();
     m.textContent = fromSpec
-      ? `Read a specification. Below is the roof assembly it describes${L.options.length > 1 ? ' (' + L.options.length + ' roof areas)' : ''}. Check and correct anything before you make it.${L.notes.length ? ' ' + L.notes.join(' ') : ''}`
+      ? `${/RADIUS/.test(L.notes[0] || '') ? 'Read a Carlisle RADIUS configurator' : 'Read a specification'}. Below is the roof assembly it describes${L.options.length > 1 ? ' (' + L.options.length + ' roof areas)' : ''}. Check and correct anything before you make it.${L.notes.filter(n => !/^Read a Carlisle RADIUS/.test(n)).length ? ' ' + L.notes.filter(n => !/^Read a Carlisle RADIUS/.test(n)).join(' ') : ''}`
       : `Found ${L.options.length} ${L.options.length === 1 ? 'assembly' : 'assemblies'} in the letter${L.signer ? ' from ' + L.signer : ''}. Check the details below.`;
     $('a-proj').value = L.project; $('a-loc').value = L.location; $('a-date').value = L.date;
     $('s-title').value = L.project; $('b-date').value = today(); $('b-con').value = guessContractor(L);
     $('outs').innerHTML = ''; $('gmsg').textContent = '';
-    $('a-dist').value = ''; $('a-att').value = ''; $('a-attn-l').hidden = !fromSpec; $('a-attn').value = (L.attn || []).join('\n') || localStorage.getItem('cd_asm_attn') || '';
+    $('a-dist').value = ''; $('a-att').value = '';
+    { const hf = L.options.map(o => o.fields.find(f => /height/i.test(f.label))).find(Boolean); $('a-ht').value = hf ? ((/(\d+(?:\.\d+)?)/.exec(hf.value) || [])[1] || '') : ''; } $('a-attn-l').hidden = !fromSpec; $('a-attn').value = (L.attn || []).join('\n') || localStorage.getItem('cd_asm_attn') || '';
     if (fromSpec && !L.date) { L.date = longDate(); $('a-date').value = L.date; }
     renderOpts(); refresh(true); fasten(); runCheck();
     $('rev').hidden = false;
@@ -185,15 +186,22 @@ $('a-opts').addEventListener('input', e => {
 let ft;
 function fasten() {
   const on = !!(S.letter && S.fromSpec && self.ASMF);
-  $('a-dist-l').hidden = !on; $('a-att-l').hidden = !on; $('a-fast').hidden = true;
+  $('a-dist-l').hidden = !on; $('a-att-l').hidden = !on; $('a-ht-l').hidden = !on; $('a-fast').hidden = true;
   if (!on) return;
-  ASMF.addFastening(S.letter, { years: $('a-yrs').value.trim(), mph: $('a-mph').value.trim(), dist: $('a-dist').value, att: $('a-att').value });
+  // the height box is the building height row of every roof area
+  const ht = parseFloat($('a-ht').value);
+  if (ht > 0) for (const op of S.letter.options) {
+    const v = `Approximately ${ht}' tall.`, f = op.fields.find(f => /height/i.test(f.label));
+    if (f) f.value = v; else op.fields.unshift({ label: 'Building Height', value: v });
+  }
+  ASMF.addFastening(S.letter, { height: ht > 0 ? ht : 0, years: $('a-yrs').value.trim(), mph: $('a-mph').value.trim(), dist: $('a-dist').value, att: $('a-att').value });
   $('a-fast').hidden = !S.letter.options.some(o => o.fields.some(f => f.auto));
   renderOpts();
 }
 ['a-yrs', 'a-mph'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(fasten, 500); }));
 $('a-dist').addEventListener('change', fasten);
 $('a-att').addEventListener('change', fasten);
+$('a-ht').addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(fasten, 500); });
 // rebuild the added rows after a membrane, insulation, deck or height row is changed (on leaving the box)
 $('a-opts').addEventListener('change', e => { const t = e.target.closest('textarea[data-o]'); if (!t) return; const f = S.letter.options[+t.dataset.o].fields[+t.dataset.f]; if (f && !f.auto) fasten(); });
 $('a-attn').addEventListener('input', () => localStorage.setItem('cd_asm_attn', $('a-attn').value));

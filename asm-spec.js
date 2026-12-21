@@ -437,6 +437,82 @@ function specToLetter(lines, fileName) {
   };
 }
 
+/* ---------- 2b. Carlisle RADIUS Roof Configurator PDF -> letter-shaped object ---------- */
+// Table "COMPONENT | MATERIAL | ATTACHMENT & PLATE" (pdf.js lines with x positions, from ASM.toLines).
+function isConfigurator(text) { return /RADIUS Roof Configurator|S\s?Y\s?S\s?T\s?E\s?M\s+A\s?S\s?S\s?E\s?M\s?B\s?L\s?Y\s+D\s?E\s?T\s?A\s?I\s?L\s?S/i.test(text); }
+function configToLetter(lines, fileName) {
+  const unsp = t => /^(?:[A-Z&#] )+[A-Z&#]$/.test(t.trim()) ? t.replace(/(?<=\S) (?=\S)/g, '').replace(/  +/g, ' ') : t;
+  const T = l => l.segs.map(s => unsp(s.str)).join(' ');
+  const text = noMark(lines.map(T).join('\n'));
+  const hi = lines.findIndex(l => /COMPONENT/.test(T(l).replace(/\s/g, '')) && /MATERIAL/.test(T(l).replace(/\s/g, '')));
+  const hdr = hi >= 0 ? lines[hi].segs : [];
+  const colX = re => { const sg = hdr.find(sg => re.test(sg.str.replace(/\s/g, ''))); return sg ? sg.x : 0; };
+  const matX = colX(/MATERIAL/) || 200, attX = colX(/ATTACHMENT/) || 390;
+  // job block: label line followed by value lines
+  const job = {}; let key = '';
+  for (const l of lines.slice(0, hi >= 0 ? hi : 40)) {
+    const t = clean(T(l));
+    if (/^(JOB NAME|JOB ADDRESS|CITY, STATE|CREATED BY|CREATED DATE|PROJECT NAME|BUILDING HEIGHT|WARRANTY|WIND SPEED)$/i.test(t)) { key = t.toUpperCase(); job[key] = ''; continue; }
+    if (/^S\s?Y\s?S\s?T\s?E\s?M/i.test(t)) { key = ''; continue; }
+    if (key && job[key] !== undefined && t && !/Configurator/i.test(t)) job[key] = clean((job[key] + ' ' + t));
+  }
+  const rows = []; let cur = null;
+  for (const l of lines.slice(hi + 1)) {
+    if (/informational and visualization purposes/i.test(T(l))) break;
+    const lab = l.segs.filter(sg => sg.x < matX - 20).map(sg => sg.str).join(' ').trim();
+    if (lab && /^[A-Z][A-Z #\/&0-9-]+$/.test(lab)) { cur = { comp: lab, mat: [], att: [] }; rows.push(cur); }
+    if (!cur) continue;
+    for (const sg of l.segs) { if (sg.x >= attX - 15) cur.att.push(sg.str); else if (sg.x >= matX - 15) cur.mat.push(sg.str); }
+  }
+  const kv = (arr, re) => { for (const t of arr) for (const part of t.split('|')) { const m = re.exec(part); if (m) return clean(m[1]); } return ''; };
+  const attPhrase = (att, membrane) => {
+    const a = att.map(t => noMark(t)).join(' | ');
+    const fast = (/([A-Za-z0-9\- ]*?Fasteners?)\b/.exec(att[0] || '') || [])[1];
+    const plate = kv(att, /Plate\s*:\s*(.+)/i), spc = kv(att, /(?:Spacing|Fastener Spacing|o\.c\.?)\s*:\s*(.+)/i), len = kv(att, /Length\s*:\s*(.+)/i);
+    if (fast && !/adhesive/i.test(att[0] || '')) return `mechanically fastened with Carlisle ${clean(fast).replace(/^Carlisle\s+/i, '').replace(/Fastener$/i, 'Fasteners')}${plate ? ' and ' + plate.replace(/Plate$/i, 'Plates') : ''}${spc ? ' at ' + spc + (/o\.?c/i.test(spc) ? '' : ' o.c.') : ''}`;
+    if (/splatter/i.test(a)) return `adhered with ${clean(att[0])} (splatter)`;
+    if (/bead|ribbon/i.test(a)) return `adhered with ${clean(att[0])}${spc ? ' at ' + spc : ''}`;
+    if (/self[- ]adhered/i.test(a)) return 'self-adhered';
+    if (/loose/i.test(a)) return 'loose laid';
+    if (/velcro|hook|rapidlock/i.test(a)) return 'installed with the VELCRO Brand Securable Solution technology';
+    if (/adhesive|primer|bonding/i.test(a)) return `adhered with ${clean(att[0])}`;
+    return clean(att.join(' ')).toLowerCase();
+  };
+  const fields = [];
+  let mem = null, deck = '';
+  for (const r of rows) {
+    const name = noMark(clean(r.mat[0] || '')); const rest = r.mat.slice(1);
+    if (!name || /^No\s/i.test(name)) continue;
+    const C = r.comp.toUpperCase();
+    if (/^DECK/.test(C)) { deck = name; continue; }
+    if (/MEMBRANE/.test(C)) {
+      const mil = kv(rest, /Thickness \(mil\)\s*:\s*(\d+)/i), w = kv(rest, /Width\s*:\s*([\d'".]+)/i), col = kv(rest, /Color\s*:\s*(\w+)/i);
+      const colr = col ? col.charAt(0) + col.slice(1).toLowerCase() : '';
+      const nm = /TPO|PVC|KEE/i.test(name) && colr && !new RegExp(colr, 'i').test(name) ? colr + ' ' + name : name;
+      mem = { label: 'Membrane', value: cap(`${mil ? mil + '-mil ' : ''}${nm}${w ? ` [${w} wide sheets]` : ''} ${attPhrase(r.att, true)}`).replace(/\.?$/, '.') };
+      fields.push(mem); continue;
+    }
+    const th = kv(rest, /Thickness(?: \(in\))?\s*:\s*([^|]+)/i), bs = kv(rest, /Board Size\s*:\s*([^|]+)/i);
+    const label = /COVER/.test(C) ? 'Cover Board' : /INSUL/.test(C) ? 'Insulation' : /VAPOR|AIR/.test(C) ? 'Vapor Barrier' : /THERMAL/.test(C) ? 'Thermal Barrier' : /SUBSTRATE/.test(C) ? 'Substrate Board' : cap(C.toLowerCase());
+    const tTxt = th && !/tapered/i.test(th) ? th.replace(/"?$/, '"') + ' ' : /tapered/i.test(th) && !/tapered/i.test(name) ? 'Tapered ' : '';
+    fields.push({ label, value: cap(`${tTxt}${name}${bs ? ` [${bs.replace(/\s/g, '')} boards]` : ''} ${attPhrase(r.att)}`).replace(/\.?$/, '.') });
+  }
+  const years = (/(\d{1,2})[- ]?Year/i.exec(job.WARRANTY || '') || /(\d{1,2})[- ]year[^.\n]{0,40}warrant/i.exec(text) || /Warranty[^\n]{0,40}?(\d{1,2})\s*(?:-\s*)?(?:Year|Yr)/i.exec(text) || [])[1] || '';
+  const mph = (/(\d{2,3})/.exec(job['WIND SPEED'] || '') || /(\d{2,3})\s*[- ]?mph/i.exec(text) || /Wind Speed[^\d\n]{0,20}(\d{2,3})/i.exec(text) || [])[1] || '';
+  const hgt = (/(\d+(?:\.\d+)?)/.exec(job['BUILDING HEIGHT'] || '') || /Building Height[^\d\n]{0,20}(\d+(?:\.\d+)?)/i.exec(text) || [])[1] || '';
+  const f = [];
+  if (hgt) f.push({ label: 'Building Height', value: `Approximately ${hgt}' tall.` });
+  f.push(...fields);
+  f.push({ label: 'Deck', value: cap(deck || 'As indicated on the Contract Drawings').replace(/\.?$/, '.') });
+  const notes = ['Read a Carlisle RADIUS configurator.'];
+  if (!hgt) notes.push('Building height is not in the configurator: type it in below.');
+  if (!mph) notes.push('Wind speed is not in the configurator: type it in below.');
+  return {
+    src: 'spec', date: '', attn: [], project: job['JOB NAME'] || (fileName || '').replace(/\.pdf$/i, ''), location: [job['JOB ADDRESS'], job['CITY, STATE']].filter(Boolean).join(', '),
+    options: [{ title: 'Assembly', fields: f, warranty: { years, mph } }], warranty: { years, mph }, closing: '', signer: '', notes, raw: text.slice(0, 20000), text,
+  };
+}
+
 /* ---------- 3. The assembly as a letter ---------- */
 // Laid out like a Carlisle assembly letter (Gerard's Baldwin HS example, Jan 2026), on Coastal letterhead,
 // with Carlisle's wording and no signature block.
@@ -674,6 +750,6 @@ function checkModel(L, chk, scope, opts) {
   return { num: 'Carlisle Check', title: 'CARLISLE REQUIREMENTS CHECK', fam: '', model: M };
 }
 
-const SPEC = { isPlanSet, checkSpec, planScope, checkModel, docxLines, pdfLines, isLetter, specToLetter, letterBlocks, assemblyPdf, assemblyDocx, systemDesign };
+const SPEC = { isPlanSet, checkSpec, planScope, checkModel, docxLines, pdfLines, isLetter, specToLetter, isConfigurator, configToLetter, letterBlocks, assemblyPdf, assemblyDocx, systemDesign };
 if (typeof module !== 'undefined' && module.exports) module.exports = SPEC; else root.SPEC = SPEC;
 })(typeof self !== 'undefined' ? self : this);
