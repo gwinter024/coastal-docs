@@ -259,15 +259,15 @@ $('d-addres').addEventListener('click', e => { const b = e.target.closest('[data
 /* ---------- job-specific details: describe it, crop the architect's plans, or a sketch/photo ---------- */
 D.cds = D.cds || [];
 const CD_HINT = {
-  desc: "Describe the condition. The app suggests the closest Carlisle detail to draw from, marked \"SIM.\", with your notes beside it.",
+  desc: "Describe the condition. Pick what to draw below and the app draws it as a section detail in the Carlisle style. Or choose \"Don't draw it\" to use the closest Carlisle detail, marked \"SIM.\".",
   plan: "Open the architect's sheet with the detail, zoom in and draw a box around it. Your notes go beside the cropped drawing.",
-  img: 'Take a photo of a hand sketch or pick an image or PDF. Your notes go beside it.',
+  img: 'Take a photo of a hand sketch or pick an image or PDF, then pick what it shows below. The app redraws it as a section detail in the Carlisle style.',
 };
 const CX = { mode: null, src: null, page: 1, zoom: 1, box: null, vp: null, img: null, rot: 0 };
 const SYN = { wall: 'parapet wall', parapet: 'parapet wall', rtu: 'curb', unit: 'curb', hvac: 'curb', hatch: 'curb', skylight: 'curb', vent: 'pipe', stack: 'pipe', pipe: 'pipe penetration', conduit: 'pipe penetration', gutter: 'edge gutter', eave: 'edge', edge: 'edge', fascia: 'edge', coping: 'coping parapet', drain: 'drain', scupper: 'scupper', expansion: 'expansion joint', joint: 'expansion joint', door: 'door threshold', threshold: 'door threshold', 'tie-in': 'tie-in', pitch: 'pitch pocket', pocket: 'pocket', sealant: 'pocket', curb: 'curb', corner: 'corner', inside: 'inside corner', outside: 'outside corner', termination: 'termination', counterflash: 'counterflashing', counterflashing: 'counterflashing', reglet: 'counterflashing', metal: 'edge', lightning: 'lightning', ladder: 'support', support: 'support', sleeper: 'support', walkway: 'walkway', pad: 'walkway' };
 function cdMatches(text) {
   const docs = CD_docs(); if (!docs.length) return [];
-  const xm = CX.where === 'one' ? $('x-mem').value : '', fam = xm ? xm.replace('FB-', '') : (D.lay && D.lay.mem && D.lay.mem.fam) || 'EPDM', fleece = xm ? /^FB-/.test(xm) : !!(D.lay && D.lay.mem && D.lay.mem.fleece);
+  const xm = $('d-dmem').value, fam = xm ? xm.replace('FB-', '') : (D.lay && D.lay.mem && D.lay.mem.fam) || 'EPDM', fleece = xm ? /^FB-/.test(xm) : !!(D.lay && D.lay.mem && D.lay.mem.fleece);
   const words = String(text || '').toLowerCase().match(/[a-z][a-z-]+/g) || []; const terms = new Set();
   for (const w of words) { if (w.length < 4 && !SYN[w]) continue; terms.add(w.replace(/s$/, '')); (SYN[w] || SYN[w.replace(/s$/, '')] || '').split(' ').filter(Boolean).forEach(t => terms.add(t)); }
   if (!terms.size) return [];
@@ -290,6 +290,7 @@ function cdOpen(m, where = 'set') {
   if (CX.where !== where) { cdClose(); CX.src = null; $('d-cdpw').hidden = true; ['d-cdp', 'd-cdi'].forEach(id => { $(id).classList.remove('has'); $(id + '-s').textContent = ''; }); $('d-cdp-n').textContent = "PDF from the architect (detail sheets like A-501)"; $('d-cdi-n').textContent = 'Take a photo or pick a file (JPG, PNG or PDF)'; }
   CX.where = where; (where === 'one' ? $('x-cdhost') : $('d-cdc')).appendChild($('d-cdf')); $('d-cdbtns').hidden = where === 'one';
   CX.mode = m; CX.box = null; CX.img = null; CX.rot = 0; $('d-cdiw').hidden = true;
+  CX.condTouched = false; dwFill(); $('d-dcond').value = m === 'img' ? 'parapet' : ''; dwGuess(); dwShow();
   document.querySelectorAll('#d-cdm [data-m], #x-cdm [data-m]').forEach(b => b.setAttribute('aria-pressed', b.closest('#' + (where === 'one' ? 'x' : 'd') + '-cdm') && b.dataset.m === m));
   xReady();
   $('d-cdf').hidden = false; $('d-cdh').textContent = CD_HINT[m]; $('d-cd-plan').hidden = m !== 'plan'; $('d-cd-img').hidden = m !== 'img'; $('d-cdiw').hidden = true; msg('d-cdmsg', '');
@@ -298,8 +299,31 @@ function cdOpen(m, where = 'set') {
 }
 $('d-cdm').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) cdOpen(b.dataset.m, 'set'); });
 $('x-cdm').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) cdOpen(b.dataset.m, 'one'); });
-$('x-mem').addEventListener('change', () => { save('cd_det_mem', $('x-mem').value); if (CX.where === 'one') cdSuggest(); });
-$('x-mem').value = load('cd_det_mem', 'TPO');
+/* drawn detail: what to draw and the roof assembly under it */
+const DW = { cond: 'd-dcond', mem: 'd-dmem', h: 'd-dh', wall: 'd-dwall', top: 'd-dtop', pipeD: 'd-dpipe', att: 'd-datt', deck: 'd-ddeck', insName: 'd-dinsname', insT: 'd-dinst', insN: 'd-dinsn', cb: 'd-dcb', vb: 'd-dvb' };
+function dwShow() { const c = $('d-dcond').value; document.querySelectorAll('#d-dw [data-c]').forEach(el => { el.hidden = !c || !(el.dataset.c === 'any' || el.dataset.c.split(' ').includes(c)); }); $('d-dskw').hidden = !c || CX.mode !== 'img'; }
+function dwFill() { // shop drawings: from the letter; custom detail tab: last values used on this device
+  const sv = load('cd_det_draw', {});
+  for (const [k, id] of Object.entries(DW)) if (k !== 'cond' && sv[k] != null) $(id).value = sv[k];
+  if (CX.where === 'set' && D.lay) {
+    const L = D.lay.L || [], m = D.lay.mem || {}, ins = L.filter(l => l.k === 'insul'), cb = L.find(l => l.k === 'board'), dk = L.find(l => l.k === 'deck');
+    if (m.fam) $('d-dmem').value = (m.fleece ? 'FB-' : '') + m.fam;
+    $('d-datt').value = /mechanically/i.test(D.lay.memText || '') ? 'mf' : 'adhered';
+    if (dk) $('d-ddeck').value = dk.concrete ? 'concrete' : dk.wood ? 'wood' : 'steel';
+    if (ins.length) { $('d-dinst').value = Math.round(ins.reduce((a, l) => a + (l.th || 0), 0) * 100) / 100; $('d-dinsn').value = String(Math.min(3, ins.length)); $('d-dinsname').value = ins[0].t.replace(/^[\d.]+"\s*/, '').replace(/\s+-\s+.*$/, ''); }
+    $('d-dcb').value = cb ? cb.t.replace(/\s*\(4x8 boards\)/i, '') : ''; $('d-dvb').value = L.some(l => l.k === 'vb') ? '1' : '';
+  }
+}
+function dwSpec() {
+  const v = {}; for (const [k, id] of Object.entries(DW)) v[k] = $(id).value; if (!v.cond) return null;
+  const sv = { ...v }; delete sv.cond; save('cd_det_draw', sv);
+  const cbT = (() => { const m = String(v.cb).match(/(\d+)\s*\/\s*(\d+)|(\d+(?:\.\d+)?)\s*(?:"|in)/); return m ? (m[1] ? m[1] / m[2] : +m[3]) : 0.5; })();
+  return { cond: v.cond, fam: v.mem.replace('FB-', ''), fleece: /^FB-/.test(v.mem), att: v.att, deck: v.deck, insT: parseFloat(v.insT) || 3, insN: +v.insN || 1, insName: v.insName.trim() || 'Polyiso insulation', cb: v.cb.trim(), cbT, vb: !!v.vb, h: parseFloat(v.h) || 12, wall: v.wall, top: v.top, pipeD: parseFloat(v.pipeD) || 4 };
+}
+$('d-dcond').addEventListener('change', () => { CX.condTouched = true; dwShow(); });
+$('d-dmem').addEventListener('change', () => cdSuggest());
+function dwGuess() { if (CX.condTouched || !self.DETAIL) return; const g = DETAIL.guess($('d-cdt').value + ' ' + $('d-cdn').value); if (g) { $('d-dcond').value = g; dwShow(); } }
+['d-cdt', 'd-cdn'].forEach(id => $(id).addEventListener('input', dwGuess));
 function cdClose() { CX.mode = null; $('d-cdf').hidden = true; ['d-cdt', 'd-cdn', 'd-cdr'].forEach(id => $(id).value = ''); $('d-cdsim').value = ''; document.querySelectorAll('#d-cdm [data-m], #x-cdm [data-m]').forEach(b => b.setAttribute('aria-pressed', false)); xReady(); }
 $('d-cdx').addEventListener('click', cdClose);
 // plan crop
@@ -333,6 +357,7 @@ async function cdCrop() {
   await p.render({ canvasContext: g, viewport: p.getViewport({ scale: sc }), transform: [1, 0, 0, 1, -b.x * sc, -b.y * sc] }).promise;
   return { bytes: await cvBytes(cv, 'image/png'), png: true };
 }
+const dataBytes = u => { const b = atob(String(u).split(',')[1] || ''); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
 const cvBytes = (cv, type, q) => new Promise(res => cv.toBlob(async bl => res(new Uint8Array(await bl.arrayBuffer())), type, q));
 // sketch / photo
 pick('d-cdi', async f => {
@@ -356,17 +381,18 @@ $('d-cdrot').addEventListener('click', () => { CX.rot = (CX.rot + 1) % 4; cdPrev
 async function cdCollect() {
   const title = $('d-cdt').value.trim(), notes = $('d-cdn').value.trim(), simId = $('d-cdsim').value, sim = simId ? CD_LIST().find(d => d.id === simId) : null;
   if (!title) { msg('d-cdmsg', 'Give the detail a title.', true); $('d-cdt').focus(); return null; }
-  const cd = { mode: CX.mode, title, notes, ref: $('d-cdr').value.trim(), simId, simName: sim ? sim.n : '' };
+  const cd = { mode: CX.mode, title, notes, ref: $('d-cdr').value.trim(), simId, simName: sim ? sim.n : '', draw: dwSpec() };
   try {
-    if (CX.mode === 'plan') { if (!CX.src || !CX.box) { msg('d-cdmsg', 'Open the plan sheet and draw a box around the detail first.', true); return null; } msg('d-cdmsg', 'Cutting out the detail…'); cd.img = await cdCrop(); }
-    if (CX.mode === 'img') { if (!CX.img) { msg('d-cdmsg', 'Add the sketch or photo first.', true); return null; } if (CX.img.pdf) cd.pdf = CX.img.pdf; else cd.img = { bytes: await cvBytes(CX.img.cv, 'image/jpeg', 0.9), png: false }; }
-    if (CX.mode === 'desc' && !sim && !notes) { msg('d-cdmsg', 'Describe the condition or pick a similar Carlisle detail.', true); return null; }
+    if (CX.mode === 'plan' && !cd.draw) { if (!CX.src || !CX.box) { msg('d-cdmsg', 'Open the plan sheet and draw a box around the detail first.', true); return null; } msg('d-cdmsg', 'Cutting out the detail…'); cd.img = await cdCrop(); }
+    if (CX.mode === 'img' && cd.draw) { if (CX.img && $('d-dsk').checked) cd.inset = CX.img.cv ? { bytes: await cvBytes(CX.img.cv, 'image/jpeg', 0.85), png: false } : CX.img.preview ? { bytes: dataBytes(CX.img.preview), png: false } : null; }
+    else if (CX.mode === 'img') { if (!CX.img) { msg('d-cdmsg', 'Add the sketch or photo first.', true); return null; } if (CX.img.pdf) cd.pdf = CX.img.pdf; else cd.img = { bytes: await cvBytes(CX.img.cv, 'image/jpeg', 0.9), png: false }; }
+    if (CX.mode === 'desc' && !cd.draw && !sim && !notes) { msg('d-cdmsg', 'Describe the condition or pick a similar Carlisle detail.', true); return null; }
   } catch (e) { msg('d-cdmsg', 'Could not add it: ' + (e.message || e), true); return null; }
   msg('d-cdmsg', ''); return cd;
 }
 $('d-cdadd').addEventListener('click', async () => { const cd = await cdCollect(); if (!cd) return; D.cds.push(cd); cdList(); cdClose(); });
 const CD_KIND = { desc: 'Described', plan: 'From the plans', img: 'Sketch or photo' };
-function cdList() { $('d-cds').innerHTML = D.cds.map((d, i) => `<li><span><em>${esc(d.title)}</em><small>${esc([CD_KIND[d.mode], d.ref && 'Ref. ' + d.ref, d.simName && 'Sim. ' + d.simName.split(' ')[0]].filter(Boolean).join(' · '))}</small></span><button type="button" data-x="${i}" aria-label="Remove ${esc(d.title)}">×</button></li>`).join(''); }
+function cdList() { $('d-cds').innerHTML = D.cds.map((d, i) => `<li><span><em>${esc(d.title)}</em><small>${esc([CD_KIND[d.mode], d.ref && 'Ref. ' + d.ref, d.draw && 'Drawn: ' + ((self.DETAIL && DETAIL.CONDS[d.draw.cond]) || d.draw.cond), d.simName && 'Sim. ' + d.simName.split(' ')[0]].filter(Boolean).join(' · '))}</small></span><button type="button" data-x="${i}" aria-label="Remove ${esc(d.title)}">×</button></li>`).join(''); }
 $('d-cds').addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b) { D.cds.splice(+b.dataset.x, 1); cdList(); } });
 
 /* ---------- title block (saved on this device) ---------- */
@@ -403,8 +429,8 @@ $('d-go').addEventListener('click', async () => {
     }
     for (const cd of D.cds) {
       prog(0.82, 'Getting job-specific details…'); let base = null;
-      if (cd.simId && cd.mode === 'desc') { const d = docs.find(x => x.id === cd.simId); base = d && await getDoc(d, assets); }
-      details.push({ custom: { title: cd.title, ref: cd.ref, simName: cd.simName, notes: cd.notes, img: cd.img, pdf: cd.pdf, base } });
+      if (cd.simId && cd.mode === 'desc' && !cd.draw) { const d = docs.find(x => x.id === cd.simId); base = d && await getDoc(d, assets); }
+      details.push({ custom: { title: cd.title, ref: cd.ref, simName: cd.simName, notes: cd.notes, img: cd.img, pdf: cd.pdf, base, draw: cd.draw, inset: cd.inset } });
     }
     prog(0.85, 'Drawing the sheets…');
     const slopeTxt = $('d-slope').value.trim() || '1/4"', slopeIn = (() => { const m = slopeTxt.match(/(\d+)\s*\/\s*(\d+)/); return m ? m[1] / m[2] : parseFloat(slopeTxt) || 0.25; })();
@@ -459,7 +485,7 @@ $('x-go').addEventListener('click', async () => {
     msg('x-gmsg', 'Getting things ready…'); const { assets } = await libs();
     const cd = await cdCollect(); if (!cd) { msg('x-gmsg', 'Check the detail above.', true); return; }
     let base = null, warn = '';
-    if (cd.simId && cd.mode === 'desc') { msg('x-gmsg', 'Getting the Carlisle detail…'); const d = CD_LIST().find(x => x.id === cd.simId); base = d && await getDoc(d, assets); if (!base) warn = ' The similar Carlisle detail could not be downloaded, so the drawing area is blank.'; }
+    if (cd.simId && cd.mode === 'desc' && !cd.draw) { msg('x-gmsg', 'Getting the Carlisle detail…'); const d = CD_LIST().find(x => x.id === cd.simId); base = d && await getDoc(d, assets); if (!base) warn = ' The similar Carlisle detail could not be downloaded, so the drawing area is blank.'; }
     const SET = load('cd_asm_set', {}), size = $('x-size').value === '11x8.5' ? [11, 8.5] : [17, 11];
     const bytes = await DRAW.customDetailPdf(PDFLib, { ...cd, base }, { size, tb: {
       company: $('d-co').value.trim(), addr: $('d-addr').value.trim(), logo: await logoBytes(),
