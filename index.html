@@ -213,22 +213,13 @@ h1.hero .w,.lede .w{display:none}body.v-drw h1.hero .d,body.v-drw h1.hero .a,bod
 .chk{display:flex;gap:8px;align-items:center;min-height:44px;font-size:14px}
 .cdf{margin-top:12px;display:grid;gap:10px}.cdv{position:relative;overflow:auto;max-height:62vh;border:1px solid var(--line);border-radius:10px;margin-top:8px;background:#fff}.cdv canvas{display:block}.cdv.box canvas{touch-action:none;cursor:crosshair}#d-cdsel{position:absolute;border:2px solid var(--coral);background:rgba(255,107,74,.12);pointer-events:none}.cdprev{display:block;max-width:100%;max-height:50vh;margin:8px 0;border:1px solid var(--line);border-radius:8px;background:#fff}.tools button.pri{background:var(--coral);border-color:var(--coral);color:#fff}
 .warn{color:var(--coral)}.outs .sec{background:var(--bg);color:var(--sea);border:1px solid var(--sea)}
-body.v-job h1.hero .d,body.v-job h1.hero .a,body.v-job h1.hero .w,body.v-job .lede .d,body.v-job .lede .a,body.v-job .lede .w,body.v-job #f,body.v-job #types,body.v-job #sys,body.v-job .note,body.v-job #asm,body.v-job #docsv,body.v-job #drw{display:none!important}h1.hero .j,.lede .j{display:none}body.v-job h1.hero .j,body.v-job .lede .j{display:inline}body.v-job header{padding-bottom:16px}#jobs{display:none}body.v-job #jobs{display:block}
-.j-top{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;font-size:14px;margin:12px 0}
-details.job{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:8px 0;padding:0 12px}
-details.job summary{min-height:52px;display:flex;flex-direction:column;justify-content:center;cursor:pointer;list-style:none}
-details.job summary small,details.job li small{color:var(--mute);font-size:13px}
-details.job ul{list-style:none;margin:0;padding:0}details.job li{display:flex;flex-direction:column;padding:8px 0;border-top:1px solid var(--line)}
-details.job li a{color:var(--sea);font-weight:600;word-break:break-word}
-details.job .j-open{display:inline-flex;align-items:center;margin:6px 0 12px;text-decoration:none}
-.dbx{margin-top:10px;display:grid;gap:8px}#j-setup{margin-top:24px;font-size:14px}#j-setup .f{margin-top:8px}
 </style>
 </head>
 <body class="v-asm">
 <header><div class="wrap">
 <div class="top"><a class="brand" href="./" id="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#13708a"/><path d="M4 21c4-4 8-4 12 0s8 4 12 0v7H4z" fill="#ff6b4a"/><path d="M4 15c4-4 8-4 12 0s8 4 12 0" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>Coastal Docs</a><span class="sub">Coastal Specified Products</span></div>
-<h1 class="hero"><span class="d">Find any Carlisle document</span><span class="a">Make specs, submittals and assemblies</span><span class="w">Shop drawings</span><span class="j">Jobs</span></h1>
-<p class="lede"><span class="d">Data sheets, SDS, details, specs and warranties, searched right on your phone.</span><span class="a">Drop in a Carlisle assembly letter or a spec. Check what it found, then save Word and PDF files.</span><span class="w">Drop in an assembly letter, a tapered layout and the roof plan. Get a to-scale 36" x 24" drawing set.</span><span class="j">Every job's letter, plans and finished files, kept in the shared Coastal folder in Dropbox. Tap a file to open it in Dropbox.</span></p>
+<h1 class="hero"><span class="d">Find any Carlisle document</span><span class="a">Make specs, submittals and assemblies</span><span class="w">Shop drawings</span></h1>
+<p class="lede"><span class="d">Data sheets, SDS, details, specs and warranties, searched right on your phone.</span><span class="a">Drop in a Carlisle assembly letter or a spec. Check what it found, then save Word and PDF files.</span><span class="w">Drop in an assembly letter, a tapered layout and the roof plan. Get a to-scale 36" x 24" drawing set.</span></p>
 <form id="f" role="search">
 <input id="q" type="search" placeholder="Search, e.g. Sure-Weld SDS or curb detail" autocomplete="off" enterkeyhint="search" aria-label="Search Carlisle documents">
 </form>
@@ -464,22 +455,10 @@ details.job .j-open{display:inline-flex;align-items:center;margin:6px 0 12px;tex
 <p class="msg" id="d-gmsg"></p>
 <div class="outs" id="d-outs"></div>
 </section>
-<section id="jobs" aria-label="Jobs saved in Dropbox">
-<div id="j-acct"></div>
-<label class="f">Search jobs<input id="j-q" type="search" placeholder="Job or file name" autocomplete="off"></label>
-<p class="msg" id="j-msg"></p>
-<div id="j-list"></div>
-<details id="j-setup"><summary>Dropbox setup</summary>
-<label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="j-auto">Save every job to Dropbox automatically when it is made</label>
-<label class="f">Dropbox app key<input id="j-key" placeholder="Leave blank to use the team key" autocomplete="off"></label>
-<label class="f">Jobs folder in your Dropbox<input id="j-path" placeholder="Found by itself (the shared Coastal folder)" autocomplete="off"></label>
-<div class="tools" style="margin-top:10px"><button type="button" class="lnk" id="j-setsave">Save setup</button></div>
-</details>
-</section>
 <p class="note" id="about"></p>
 <dialog id="dlg"><img id="dimg" alt=""><div class="dbody"><h3 id="dt"></h3><p id="dd"></p><div class="acts"><a id="dopen" class="pri" target="_blank" rel="noopener">Open PDF</a><a id="dsite" target="_blank" rel="noopener">Carlisle page</a><button type="button" id="dclose">Close</button></div></div></dialog>
 </div></main>
-<nav class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tab-asm" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>Make documents</button><button type="button" role="tab" id="tab-docs" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Find documents</button><button type="button" role="tab" id="tab-drw" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M8 9v11M12 13h5M12 16h3"/></svg>Shop drawings</button><button type="button" role="tab" id="tab-job" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/><path d="M3 7V5h6l2 2"/></svg>Jobs</button></nav>
+<nav class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tab-asm" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>Make documents</button><button type="button" role="tab" id="tab-docs" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Find documents</button><button type="button" role="tab" id="tab-drw" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M8 9v11M12 13h5M12 16h3"/></svg>Shop drawings</button></nav>
 
 
 <script>
@@ -593,6 +572,6 @@ try{if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude\.ai|
 }
 </script>
 <script src="asm.js"></script><script src="asm-spec.js"></script><script src="asm-fasten.js"></script>
-<script src="asm-ui.js"></script><script src="asm-draw.js"></script><script src="asm-draw-ui.js"></script><script src="dbx.js"></script>
+<script src="asm-ui.js"></script><script src="asm-draw.js"></script><script src="asm-draw-ui.js"></script>
 </body>
 </html>

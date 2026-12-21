@@ -13,7 +13,7 @@ function view(v) {
   document.body.classList.toggle('v-asm', v === 'asm');
   $('tab-docs').setAttribute('aria-selected', v !== 'asm');
   $('tab-asm').setAttribute('aria-selected', v === 'asm');
-  if (v === 'asm') { getLibs(); if (location.hash && location.hash !== '#drawings' && location.hash !== '#jobs') history.replaceState(null, '', location.pathname + location.search); }
+  if (v === 'asm') { getLibs(); if (location.hash && location.hash !== '#drawings') history.replaceState(null, '', location.pathname + location.search); }
   else if (location.hash !== '#find') history.replaceState(null, '', '#find');
 }
 $('tab-docs').addEventListener('click', () => { view('docs'); scrollTo(0, 0); });
@@ -25,7 +25,7 @@ qd.addEventListener('click', () => { view('asm'); $('lf').click(); });
 ['dragenter', 'dragover'].forEach(t => qd.addEventListener(t, e => { e.preventDefault(); qd.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(t => qd.addEventListener(t, e => { e.preventDefault(); qd.classList.remove('over'); }));
 qd.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) readLetter(f); });
-addEventListener('hashchange', () => { if (location.hash !== '#jobs') view(location.hash === '#find' ? 'docs' : 'asm'); });
+addEventListener('hashchange', () => view(location.hash === '#find' ? 'docs' : 'asm'));
 view(location.hash === '#find' ? 'docs' : 'asm');
 $('h-find').addEventListener('click', () => { view('docs'); scrollTo(0, 0); $('q').focus(); });
 
@@ -404,7 +404,6 @@ $('go').addEventListener('click', async () => {
     prog(1, missing.length ? `Done. ${missing.length} document${missing.length > 1 ? 's' : ''} could not be downloaded and got a placeholder page: ${missing.map(x => x.title).join('; ')}.` : 'Done. Save your files below.');
     if (missing.length) $('gmsg').className = 'msg err';
     $('outs').innerHTML = S.outs.map((x, i) => `<button type="button" data-save="${i}">Save ${esc(x.label)}</button>`).join('');
-    if (self.DBXJOB && S.outs.length) DBXJOB.offer($('outs'), DBXJOB.jobName(S.letter.project), () => [S.file && { name: S.file.name, blob: S.file }].filter(Boolean).concat(S.outs));
   } catch (e) {
     $('gmsg').className = 'msg err'; $('gmsg').textContent = 'Something went wrong: ' + ((e && e.message) || e);
   } finally { btn.disabled = false; }
