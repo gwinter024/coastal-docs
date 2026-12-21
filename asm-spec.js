@@ -122,7 +122,10 @@ function layerValue(l) {
 // Part 3 installation clauses, and suggest the Carlisle product for each layer.
 const isHead = t => { const h = t.replace(/^(\d+(\.\d+)*|[A-Z]\.)\s*/, ''); return h.length < 60 && h.length > 3 && h === h.toUpperCase() && /[A-Z]{4}/.test(h) && !/[.;:]$/.test(h); };
 function article(lines, re) {
-  const i = lines.findIndex(l => isHead(l.t) && re.test(l.t));
+  // a numbered article ("2.03 EPDM ROOFING") first; page headers like "SECTION 075323 - EPDM ROOFING" have no body
+  let i = lines.findIndex(l => /^\d+\.\d+\s/.test(l.t) && isHead(l.t) && re.test(l.t));
+  if (i < 0) i = lines.findIndex(l => isHead(l.t) && re.test(l.t) && !/^SECTION\b/i.test(l.t));
+  if (i < 0) i = lines.findIndex(l => isHead(l.t) && re.test(l.t));
   if (i < 0) return [];
   const out = [];
   for (let j = i + 1; j < lines.length && !isHead(lines[j].t); j++) out.push(lines[j].t);
@@ -272,6 +275,31 @@ function requirements(text) {
   return r;
 }
 
+/* warranty length: "Warranty Period: Thirty (30) years", "20-year warranty", "Duration: 25 Years" */
+const NUMW = { ten: 10, fifteen: 15, twenty: 20, 'twenty-five': 25, 'twenty five': 25, thirty: 30 };
+function yearsOf(text) {
+  const t = String(text || '');
+  const m = /Duration\s*:\s*(\d{1,2})\s*Years?/i.exec(t)
+    || /Warranty (?:Period|Term|Duration)\s*:?[^.\n]{0,30}?\(?(\d{1,2})\)?\s*[- ]?years?/i.exec(t)
+    || /(\d{1,2})\)?[- ]years?\b[^.\n]{0,40}warrant/i.exec(t)
+    || /warrant[^.\n]{0,60}?\(?(\d{1,2})\)?[- ]years?\b/i.exec(t);
+  if (m) return m[1];
+  const w = /Warranty (?:Period|Term|Duration)\s*:?\s*(ten|fifteen|twenty[- ]five|twenty|thirty)\b/i.exec(t) || /\b(ten|fifteen|twenty[- ]five|twenty|thirty)[- ]years?\b[^.\n]{0,40}warrant/i.exec(t);
+  return w ? String(NUMW[w[1].toLowerCase().replace(/\s+/, ' ')] || NUMW[w[1].toLowerCase()] || '') : '';
+}
+/* Carlisle's minimum membrane thickness for the warranty length (EPDM 90-mil, TPO/PVC 80-mil for 25-30 years) */
+function minMil(fam, years) { const y = +years || 0; return y >= 25 ? (fam === 'EPDM' ? 90 : 80) : y >= 20 ? 60 : 0; }
+function fixMil(v, years, notes) {
+  const mm = ASM && ASM.membraneOf ? ASM.membraneOf(v) : {};
+  const fam = mm.fam || (/EPDM/i.test(v) ? 'EPDM' : /TPO/i.test(v) ? 'TPO' : /PVC|KEE/i.test(v) ? 'PVC' : '');
+  const need = minMil(fam, years);
+  if (!need || /fleece/i.test(v)) return v;
+  const m = /(\d{2,3})(\s*[- ]?\s*mils?)\b/i.exec(v);
+  if (m && +m[1] >= need) return v;
+  if (m) { notes.push(`The spec calls for ${m[1]}-mil ${fam}, but a ${years}-year Carlisle warranty needs ${need}-mil. The letter uses ${need}-mil.`); return v.replace(m[0], need + '-mil'); }
+  notes.push(`Membrane thickness not stated in the spec; a ${years}-year Carlisle warranty needs ${need}-mil, so the letter uses ${need}-mil.`);
+  return need + '-mil ' + v.charAt(0).toLowerCase() + v.slice(1);
+}
 function specToLetter(lines, fileName) {
   const all = lines;
   const man = roofSections(lines);
@@ -395,7 +423,7 @@ function specToLetter(lines, fileName) {
   if (!deck && /purlin/i.test(text)) deck = 'Existing structural purlins (metal roof retrofit)';
   const edge = /SecurEdge|edge metal (system )?must be|supplied by,? Carlisle/i.test(text);
   const hm = /building height[^.\n]{0,25}?(\d+\s*(?:feet|ft|’|')[^.\n]{0,10})/i.exec(text) || /elevation\s+(\d+\s*[’']\s*[-–]?\s*\d*\s*[”"]?)/i.exec(text);
-  const years = (/Duration\s*:\s*(\d{1,2})\s*Years?/i.exec(text) || /(\d{1,2})[- ]year[^.\n]{0,40}warrant/i.exec(text) || /warrant[^.\n]{0,60}?(\d{1,2})[- ]year/i.exec(text) || [])[1] || '';
+  const years = yearsOf(text);
   const mph = (/(\d{2,3})\s*[- ]?mph/i.exec(text) || [])[1] || '';
   if (!years) notes.push('Warranty length not found in the spec.');
   if (!deck) notes.push('Deck type not found in the spec.');
@@ -410,6 +438,7 @@ function specToLetter(lines, fileName) {
     if (!info.project) notes.unshift('Project name not found in the spec. Type it in above.');
   }
   const req = requirements(text);
+  if (memVal && years) memVal = cap(fixMil(memVal, years, notes));
   const options = areas.map(a => {
     const f = [];
     if (hm) f.push({ label: 'Building Height', value: 'Approximately ' + clean(hm[1]).replace(/[.,]$/, '') + ' tall.' });
@@ -523,6 +552,7 @@ const LETTER = {
   intent: 'This roof assembly is not intended to modify, negate, or alter requirements as dictated by the contract documents, mandated per applicable building code, or the building owner\u2019s insurer. Unless approved by the Architect/Consultant of record, project specific roof system enhancements, exceeding those outlined in the assembly, are to be complied with.',
   enh: 'System enhancements pertaining, but not limited, to membrane thickness, insulation type and thickness, flashing height, slope requirements and membrane terminations [beyond those required by Carlisle] are to be complied with when specified unless approved by the Architect / Consultant. These conditions are considered above and beyond the scope of Carlisle review and take precedence.',
   contact: 'If you have any question or need any additional information, feel free to contact our office.',
+  notCarlisle: 'This is NOT a Carlisle generated assembly, this should only be used for bidding.',
 };
 function letterBlocks(L, opts) {
   const o = opts || {};
@@ -547,6 +577,7 @@ function letterBlocks(L, opts) {
   const y = o.years || L.warranty.years, m = o.mph || L.warranty.mph;
   B.push({ k: 'p', t: `Upon final inspection and acceptance by a Carlisle Field Service Representative, Carlisle will issue a ${y ? y + '-year warranty' : 'Carlisle warranty'}${m ? ' with ' + m + '-MPH wind speed coverage' : ''}. Unless purchased or supplied through Carlisle, please note that performance, integrity, and impact of products by others is not included under coverage of the Carlisle Warranty.` });
   B.push({ k: 'p', t: LETTER.contact });
+  B.push({ k: 'b', t: LETTER.notCarlisle });
   return B;
 }
 const footerText = c => [c.company || 'Coastal Specified Products', c.addr, c.phone && 'Phone: ' + c.phone, c.email].filter(Boolean).join('    ');
@@ -577,6 +608,7 @@ async function assemblyPdf(PDFLib, L, opts) {
     else if (b.k === 'attn') { need(b.lines.length * LH); pg.drawText('Attn:', { x: X, y, size: SZ, font: F, color: ink }); lines(b.lines.map(t => safe(F, t)), F, X + 40); }
     else if (b.k === 're') { need(b.lines.length * LH); pg.drawText('Re:', { x: X, y, size: SZ, font: FB, color: ink }); lines(b.lines.map(t => safe(FB, t)), FB, X + 40); }
     else if (b.k === 'p') lines(wrap(F, b.t, R - X));
+    else if (b.k === 'b') lines(wrap(FB, b.t, R - X), FB);
     else if (b.k === 'center') { const ls = wrap(F, b.t, R - X - 40); need(ls.length * LH); for (const ln of ls) { pg.drawText(ln, { x: (W - F.widthOfTextAtSize(ln, SZ)) / 2, y, size: SZ, font: F, color: ink }); y -= LH; } y -= LH; }
     else if (b.k === 'h') { const ls = wrap(FB, b.t, R - X); need(ls.length * LH + LH * 2); for (const ln of ls) { pg.drawText(ln, { x: X, y, size: SZ, font: FB, color: ink }); pg.drawLine({ start: { x: X, y: y - 1.5 }, end: { x: X + FB.widthOfTextAtSize(ln, SZ), y: y - 1.5 }, thickness: 0.6, color: ink }); y -= LH; } y -= 4; }
     else if (b.k === 'fields') {
@@ -609,6 +641,7 @@ async function assemblyDocx(JSZip, L, opts) {
       b.lines.forEach((t, i) => out.push(para((i ? '' : run(head, b.k === 're')) + '<w:r><w:tab/></w:r>' + run(t, b.k === 're'), `<w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs>${i === b.lines.length - 1 ? gap : sp}`)));
     }
     else if (b.k === 'p') out.push(para(run(b.t), gap));
+    else if (b.k === 'b') out.push(para(run(b.t, true), gap));
     else if (b.k === 'center') out.push(para(run(b.t), gap + '<w:jc w:val="center"/>'));
     else if (b.k === 'h') out.push(para(`<w:r><w:rPr><w:b/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">${x(b.t)}</w:t></w:r>`, '<w:spacing w:after="60"/>'));
     else if (b.k === 'fields') b.rows.forEach((r, i) => out.push(para(run(r.label + ':') + '<w:r><w:tab/></w:r>' + run(r.value), `<w:tabs><w:tab w:val="left" w:pos="2448"/></w:tabs><w:ind w:left="2448" w:hanging="2448"/>${i === b.rows.length - 1 ? gap : sp}`)));
