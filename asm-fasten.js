@@ -5,7 +5,7 @@
    - Insulation and cover boards: fasteners and plates per 4'x8' board (Carlisle Insulation Field Guide
      INS_CST-12217 09.04.26, filled out with Table II / III of the same specifications) and adhesive bead spacing
      (Tables IV / V).
-   - Coastal note (Coastal Specified Products rule): within 6 miles of a coastline or large body of water,
+   - Coastal note (Coastal Specified Products rule): 4 miles or less from a coastline or large body of water,
      a minimum of 3 perimeter half sheets.
    Every added row carries auto:'fasten' so it can be rebuilt when the warranty, wind speed or distance changes;
    rows the user edits are kept. No quantities or takeoffs. */
@@ -70,7 +70,7 @@ const SHEETS = { // field width (wide/narrow) and perimeter half-sheet width
   PVC: { wide: "10'", narrow: '81"', pw: { wide: "5'", narrow: '40.5"' }, all: "5'", tbl: 'Sure-Flex PVC/KEE HP Specification, Table IX' },
   EPDM: { wide: "10'", narrow: "8'", pw: { wide: "5' or 6.5'", narrow: "5'" }, all: "5' or 6.5'", tbl: 'EPDM Specification, Table IX/X' },
 };
-const COAST_NOTE = 'Within 6 miles of a coastline or large body of water: a minimum of 3 perimeter half sheets is required along every roof edge.';
+const COAST_NOTE = 'Within 4 miles of a coastline or large body of water: a minimum of 3 perimeter half sheets is required along every roof edge.';
 const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
 
 const clean = s => String(s || '').replace(/[®™]/g, '').replace(/\s+/g, ' ').trim();
@@ -201,14 +201,11 @@ function areaRows(opt, ctx) {
       const d = ctx.dist || '';
       let cnt, alt = '', psp = spacing;
       if (d === 'near') { cnt = Math.max(near, 3); psp = row[4] || spacing; }
-      else if (d === 'mid') cnt = Math.max(far, 3);
       else if (d === 'far') cnt = far;
       else {
         cnt = far;
         const nr = Math.max(near, 3), nsp = row[4] && row[4] !== spacing ? ` at ${row[4]}" o.c.` : '';
-        alt = far < 3 && nr === 3 ? ' Use 3 if the building is within 6 miles of a coastline or large body of water.'
-          : far < 3 ? ` Use at least 3 if the building is within 6 miles of a coastline or large body of water, and ${nr}${nsp} if 4 miles or less.`
-          : ` Use ${nr}${nsp} if the building is 4 miles or less from a coastline or large body of water.`;
+        alt = ` Use ${nr}${nsp} if the building is 4 miles or less from a coastline or large body of water.`;
       }
       if (!(stated && stated >= cnt)) {
         mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide) along every roof edge, parapet, expansion joint and penthouse wall, at ${psp}" o.c.${alt}${stated ? ` The spec shows ${stated}.` : ''}${fam !== 'EPDM' ? ` 10" Pressure-Sensitive RUSS down the center of the field sheet may be used to form the half sheets.` : ' 9" Pressure-Sensitive RUSS beneath the field sheets may be used in place of perimeter sheets.'}` });
