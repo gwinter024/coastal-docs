@@ -14,7 +14,7 @@ function show(on) {
   else if (location.hash === '#drawings') history.replaceState(null, '', location.pathname + location.search);
 }
 $('tab-drw').addEventListener('click', () => show(true));
-['tab-asm', 'tab-docs', 'brand', 'h-find'].forEach(id => $(id) && $(id).addEventListener('click', () => { document.body.classList.remove('v-drw'); $('tab-drw').setAttribute('aria-selected', false); }));
+['tab-asm', 'tab-docs', 'brand', 'h-find', 'tab-det'].forEach(id => $(id) && $(id).addEventListener('click', () => { document.body.classList.remove('v-drw'); $('tab-drw').setAttribute('aria-selected', false); }));
 addEventListener('hashchange', () => { if (location.hash === '#drawings') show(true); else { document.body.classList.remove('v-drw'); $('tab-drw').setAttribute('aria-selected', false); } });
 
 let L = null;
@@ -267,7 +267,7 @@ const CX = { mode: null, src: null, page: 1, zoom: 1, box: null, vp: null, img: 
 const SYN = { wall: 'parapet wall', parapet: 'parapet wall', rtu: 'curb', unit: 'curb', hvac: 'curb', hatch: 'curb', skylight: 'curb', vent: 'pipe', stack: 'pipe', pipe: 'pipe penetration', conduit: 'pipe penetration', gutter: 'edge gutter', eave: 'edge', edge: 'edge', fascia: 'edge', coping: 'coping parapet', drain: 'drain', scupper: 'scupper', expansion: 'expansion joint', joint: 'expansion joint', door: 'door threshold', threshold: 'door threshold', 'tie-in': 'tie-in', pitch: 'pitch pocket', pocket: 'pocket', sealant: 'pocket', curb: 'curb', corner: 'corner', inside: 'inside corner', outside: 'outside corner', termination: 'termination', counterflash: 'counterflashing', counterflashing: 'counterflashing', reglet: 'counterflashing', metal: 'edge', lightning: 'lightning', ladder: 'support', support: 'support', sleeper: 'support', walkway: 'walkway', pad: 'walkway' };
 function cdMatches(text) {
   const docs = CD_docs(); if (!docs.length) return [];
-  const fam = (D.lay && D.lay.mem && D.lay.mem.fam) || 'EPDM', fleece = !!(D.lay && D.lay.mem && D.lay.mem.fleece);
+  const xm = CX.where === 'one' ? $('x-mem').value : '', fam = xm ? xm.replace('FB-', '') : (D.lay && D.lay.mem && D.lay.mem.fam) || 'EPDM', fleece = xm ? /^FB-/.test(xm) : !!(D.lay && D.lay.mem && D.lay.mem.fleece);
   const words = String(text || '').toLowerCase().match(/[a-z][a-z-]+/g) || []; const terms = new Set();
   for (const w of words) { if (w.length < 4 && !SYN[w]) continue; terms.add(w.replace(/s$/, '')); (SYN[w] || SYN[w.replace(/s$/, '')] || '').split(' ').filter(Boolean).forEach(t => terms.add(t)); }
   if (!terms.size) return [];
@@ -286,15 +286,21 @@ function cdSuggest() {
   if (cur) sel.value = cur; else if (CX.mode === 'desc' && list[0]) sel.value = list[0].id;
 }
 let cdT; ['d-cdt', 'd-cdn'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(cdT); cdT = setTimeout(cdSuggest, 250); }));
-function cdOpen(m) {
-  CX.mode = m; CX.box = null; CX.img = null; CX.rot = 0;
-  document.querySelectorAll('#d-cdm [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
+function cdOpen(m, where = 'set') {
+  if (CX.where !== where) { cdClose(); CX.src = null; $('d-cdpw').hidden = true; ['d-cdp', 'd-cdi'].forEach(id => { $(id).classList.remove('has'); $(id + '-s').textContent = ''; }); $('d-cdp-n').textContent = "PDF from the architect (detail sheets like A-501)"; $('d-cdi-n').textContent = 'Take a photo or pick a file (JPG, PNG or PDF)'; }
+  CX.where = where; (where === 'one' ? $('x-cdhost') : $('d-cdc')).appendChild($('d-cdf')); $('d-cdbtns').hidden = where === 'one';
+  CX.mode = m; CX.box = null; CX.img = null; CX.rot = 0; $('d-cdiw').hidden = true;
+  document.querySelectorAll('#d-cdm [data-m], #x-cdm [data-m]').forEach(b => b.setAttribute('aria-pressed', b.closest('#' + (where === 'one' ? 'x' : 'd') + '-cdm') && b.dataset.m === m));
+  xReady();
   $('d-cdf').hidden = false; $('d-cdh').textContent = CD_HINT[m]; $('d-cd-plan').hidden = m !== 'plan'; $('d-cd-img').hidden = m !== 'img'; $('d-cdiw').hidden = true; msg('d-cdmsg', '');
   if (m === 'plan' && !CX.src && D.planPdf) cdSetSrc(D.planPdf, D.planName || "Architect's roof plan");
   cdSuggest(); $('d-cdt').focus();
 }
-$('d-cdm').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) cdOpen(b.dataset.m); });
-function cdClose() { CX.mode = null; $('d-cdf').hidden = true; ['d-cdt', 'd-cdn', 'd-cdr'].forEach(id => $(id).value = ''); $('d-cdsim').value = ''; document.querySelectorAll('#d-cdm [data-m]').forEach(b => b.setAttribute('aria-pressed', false)); }
+$('d-cdm').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) cdOpen(b.dataset.m, 'set'); });
+$('x-cdm').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) cdOpen(b.dataset.m, 'one'); });
+$('x-mem').addEventListener('change', () => { save('cd_det_mem', $('x-mem').value); if (CX.where === 'one') cdSuggest(); });
+$('x-mem').value = load('cd_det_mem', 'TPO');
+function cdClose() { CX.mode = null; $('d-cdf').hidden = true; ['d-cdt', 'd-cdn', 'd-cdr'].forEach(id => $(id).value = ''); $('d-cdsim').value = ''; document.querySelectorAll('#d-cdm [data-m], #x-cdm [data-m]').forEach(b => b.setAttribute('aria-pressed', false)); xReady(); }
 $('d-cdx').addEventListener('click', cdClose);
 // plan crop
 async function cdSetSrc(pdf, name) {
@@ -347,17 +353,18 @@ async function cdPreview() {
 }
 $('d-cdrot').addEventListener('click', () => { CX.rot = (CX.rot + 1) % 4; cdPreview(); });
 // add / list
-$('d-cdadd').addEventListener('click', async () => {
+async function cdCollect() {
   const title = $('d-cdt').value.trim(), notes = $('d-cdn').value.trim(), simId = $('d-cdsim').value, sim = simId ? CD_LIST().find(d => d.id === simId) : null;
-  if (!title) { msg('d-cdmsg', 'Give the detail a title.', true); $('d-cdt').focus(); return; }
+  if (!title) { msg('d-cdmsg', 'Give the detail a title.', true); $('d-cdt').focus(); return null; }
   const cd = { mode: CX.mode, title, notes, ref: $('d-cdr').value.trim(), simId, simName: sim ? sim.n : '' };
   try {
-    if (CX.mode === 'plan') { if (!CX.src || !CX.box) { msg('d-cdmsg', 'Open the plan sheet and draw a box around the detail first.', true); return; } msg('d-cdmsg', 'Cutting out the detail…'); cd.img = await cdCrop(); }
-    if (CX.mode === 'img') { if (!CX.img) { msg('d-cdmsg', 'Add the sketch or photo first.', true); return; } if (CX.img.pdf) cd.pdf = CX.img.pdf; else cd.img = { bytes: await cvBytes(CX.img.cv, 'image/jpeg', 0.9), png: false }; }
-    if (CX.mode === 'desc' && !sim && !notes) { msg('d-cdmsg', 'Describe the condition or pick a similar Carlisle detail.', true); return; }
-  } catch (e) { msg('d-cdmsg', 'Could not add it: ' + (e.message || e), true); return; }
-  D.cds.push(cd); cdList(); cdClose(); msg('d-cdmsg', '');
-});
+    if (CX.mode === 'plan') { if (!CX.src || !CX.box) { msg('d-cdmsg', 'Open the plan sheet and draw a box around the detail first.', true); return null; } msg('d-cdmsg', 'Cutting out the detail…'); cd.img = await cdCrop(); }
+    if (CX.mode === 'img') { if (!CX.img) { msg('d-cdmsg', 'Add the sketch or photo first.', true); return null; } if (CX.img.pdf) cd.pdf = CX.img.pdf; else cd.img = { bytes: await cvBytes(CX.img.cv, 'image/jpeg', 0.9), png: false }; }
+    if (CX.mode === 'desc' && !sim && !notes) { msg('d-cdmsg', 'Describe the condition or pick a similar Carlisle detail.', true); return null; }
+  } catch (e) { msg('d-cdmsg', 'Could not add it: ' + (e.message || e), true); return null; }
+  msg('d-cdmsg', ''); return cd;
+}
+$('d-cdadd').addEventListener('click', async () => { const cd = await cdCollect(); if (!cd) return; D.cds.push(cd); cdList(); cdClose(); });
 const CD_KIND = { desc: 'Described', plan: 'From the plans', img: 'Sketch or photo' };
 function cdList() { $('d-cds').innerHTML = D.cds.map((d, i) => `<li><span><em>${esc(d.title)}</em><small>${esc([CD_KIND[d.mode], d.ref && 'Ref. ' + d.ref, d.simName && 'Sim. ' + d.simName.split(' ')[0]].filter(Boolean).join(' · '))}</small></span><button type="button" data-x="${i}" aria-label="Remove ${esc(d.title)}">×</button></li>`).join(''); }
 $('d-cds').addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b) { D.cds.splice(+b.dataset.x, 1); cdList(); } });
@@ -431,6 +438,54 @@ $('d-outs').addEventListener('click', async e => {
   } catch (err) { if (err && err.code === 'declined') return; }
   const u = URL.createObjectURL(x.blob); const a = document.createElement('a'); a.href = u; a.download = x.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
 });
+
+/* ---------- "Custom detail" tab: one job-specific detail as its own sheet ---------- */
+function showDet(on) {
+  document.body.classList.toggle('v-det', on); $('tab-det').setAttribute('aria-selected', on);
+  if (on) { document.body.classList.remove('v-asm', 'v-drw'); ['tab-asm', 'tab-docs', 'tab-drw'].forEach(id => $(id).setAttribute('aria-selected', false)); libs(); if (location.hash !== '#detail') history.replaceState(null, '', '#detail'); scrollTo(0, 0); }
+  else if (location.hash === '#detail') history.replaceState(null, '', location.pathname + location.search);
+}
+$('tab-det').addEventListener('click', () => showDet(true));
+['tab-asm', 'tab-docs', 'tab-drw', 'brand', 'h-find'].forEach(id => $(id) && $(id).addEventListener('click', () => { document.body.classList.remove('v-det'); $('tab-det').setAttribute('aria-selected', false); }));
+addEventListener('hashchange', () => { if (location.hash === '#detail') showDet(true); else { document.body.classList.remove('v-det'); $('tab-det').setAttribute('aria-selected', false); } });
+function xReady() { const b = $('x-go'); if (!b) return; const on = CX.where === 'one' && !!CX.mode; b.disabled = !on; b.textContent = on ? 'Make detail (PDF)' : 'Pick how to make the detail'; }
+const XT = load('cd_det_tb', {});
+for (const [id, k] of [['x-proj', 'proj'], ['x-loc', 'loc'], ['x-sys', 'sys'], ['x-by', 'by']]) { $(id).value = XT[k] ?? (k === 'by' ? (TB.by || '') : ''); $(id).addEventListener('input', () => { XT[k] = $(id).value; save('cd_det_tb', XT); }); }
+$('x-date').value = new Date().toLocaleDateString('en-US');
+xReady();
+$('x-go').addEventListener('click', async () => {
+  const btn = $('x-go'); btn.disabled = true; $('x-outs').innerHTML = '';
+  try {
+    msg('x-gmsg', 'Getting things ready…'); const { assets } = await libs();
+    const cd = await cdCollect(); if (!cd) { msg('x-gmsg', 'Check the detail above.', true); return; }
+    let base = null, warn = '';
+    if (cd.simId && cd.mode === 'desc') { msg('x-gmsg', 'Getting the Carlisle detail…'); const d = CD_LIST().find(x => x.id === cd.simId); base = d && await getDoc(d, assets); if (!base) warn = ' The similar Carlisle detail could not be downloaded, so the drawing area is blank.'; }
+    const SET = load('cd_asm_set', {}), size = $('x-size').value === '11x8.5' ? [11, 8.5] : [17, 11];
+    const bytes = await DRAW.customDetailPdf(PDFLib, { ...cd, base }, { size, tb: {
+      company: $('d-co').value.trim(), addr: $('d-addr').value.trim(), logo: await logoBytes(),
+      mfrLogo: await (async () => { try { const r = await fetch('carlisle-logo.jpg'); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; } catch (e) { return null; } })(),
+      project: $('x-proj').value.trim(), location: $('x-loc').value.trim(), system: $('x-sys').value.trim(), applicator: $('d-app').value.trim(),
+      repName: SET.name || '', repPhone: SET.ph || '', repEmail: SET.em || '',
+      dwgNo: $('x-no').value.trim(), scale: $('x-scale').value.trim() || 'N.T.S.', date: $('x-date').value.trim(), drawnBy: $('x-by').value.trim(),
+    } });
+    const name = `${fname($('x-proj').value || 'Project')} - ${fname([$('x-no').value.trim(), cd.title].filter(Boolean).join(' '))}.pdf`;
+    D.xout = { name, blob: new Blob([bytes], { type: 'application/pdf' }) };
+    $('x-outs').innerHTML = `<button type="button" data-xsave>Save detail (PDF)</button><button type="button" class="sec" data-xview>Preview</button>`;
+    msg('x-gmsg', `Done: ${cd.title}. Change anything above and tap Make again to redo it.` + warn, !!warn);
+  } catch (e) { msg('x-gmsg', 'Something went wrong: ' + ((e && e.message) || e), true); console.error(e); }
+  finally { xReady(); }
+});
+$('x-outs').addEventListener('click', async e => {
+  const x = D.xout; if (!x) return;
+  if (e.target.closest('[data-xview]')) { open(URL.createObjectURL(x.blob), '_blank'); return; }
+  if (!e.target.closest('[data-xsave]')) return;
+  try {
+    const dl = self.claude && self.claude.use ? await Promise.race([self.claude.use('downloads'), new Promise(r => setTimeout(() => r(null), 4000))]) : null;
+    if (dl) { await dl.save({ filename: x.name, data: x.blob }); msg('x-gmsg', 'Saved ' + x.name + '.'); return; }
+  } catch (err) { if (err && err.code === 'declined') return; }
+  const u = URL.createObjectURL(x.blob); const a = document.createElement('a'); a.href = u; a.download = x.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+});
+if (location.hash === '#detail') showDet(true);
 self.DRWUI = D;
 if (location.hash === '#drawings') show(true);
 }

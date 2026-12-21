@@ -13,7 +13,7 @@ function view(v) {
   document.body.classList.toggle('v-asm', v === 'asm');
   $('tab-docs').setAttribute('aria-selected', v !== 'asm');
   $('tab-asm').setAttribute('aria-selected', v === 'asm');
-  if (v === 'asm') { getLibs(); if (location.hash && location.hash !== '#drawings') history.replaceState(null, '', location.pathname + location.search); }
+  if (v === 'asm') { getLibs(); if (location.hash && location.hash !== '#drawings' && location.hash !== '#detail') history.replaceState(null, '', location.pathname + location.search); }
   else if (location.hash !== '#find') history.replaceState(null, '', '#find');
 }
 $('tab-docs').addEventListener('click', () => { view('docs'); scrollTo(0, 0); });

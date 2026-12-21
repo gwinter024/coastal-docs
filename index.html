@@ -198,6 +198,7 @@ body.v-asm .note{display:none}
 .findl svg{width:22px;height:22px;flex:none;color:var(--wave)}
 @media(min-width:900px){nav.tabs{top:auto}}
 h1.hero .w,.lede .w{display:none}body.v-drw h1.hero .d,body.v-drw h1.hero .a,body.v-drw .lede .d,body.v-drw .lede .a,body.v-drw #f,body.v-drw #types,body.v-drw #sys,body.v-drw .note{display:none!important}body.v-drw h1.hero .w,body.v-drw .lede .w{display:inline}body.v-drw header{padding-bottom:16px}#drw{display:none}body.v-drw #drw{display:block}body.v-drw #asm,body.v-drw #docsv{display:none}
+h1.hero .x,.lede .x{display:none}body.v-det h1.hero .d,body.v-det h1.hero .a,body.v-det .lede .d,body.v-det .lede .a,body.v-det #f,body.v-det #types,body.v-det #sys,body.v-det .note{display:none!important}body.v-det h1.hero .x,body.v-det .lede .x{display:inline}body.v-det header{padding-bottom:16px}#det{display:none}body.v-det #det{display:block}body.v-det #asm,body.v-det #docsv,body.v-det #drw{display:none}nav.tabs button{white-space:nowrap;min-width:0}@media(max-width:440px){nav.tabs button{flex:1 1 0;font-size:12px;padding:0 2px;white-space:normal;text-align:center;line-height:1.1}}
 .hwb{font:inherit;color:inherit;text-align:left;cursor:pointer;width:100%}.hwb:hover{border-color:var(--wave)}
 #drw .back{min-height:44px;font-size:15px;padding:0;border:0;background:none;color:var(--sea);font-weight:600}#drw .dh{font-size:22px;margin:4px 0 4px}
 .files{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
@@ -218,8 +219,8 @@ h1.hero .w,.lede .w{display:none}body.v-drw h1.hero .d,body.v-drw h1.hero .a,bod
 <body class="v-asm">
 <header><div class="wrap">
 <div class="top"><a class="brand" href="./" id="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#13708a"/><path d="M4 21c4-4 8-4 12 0s8 4 12 0v7H4z" fill="#ff6b4a"/><path d="M4 15c4-4 8-4 12 0s8 4 12 0" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>Coastal Docs</a><span class="sub">Coastal Specified Products</span></div>
-<h1 class="hero"><span class="d">Find any Carlisle document</span><span class="a">Make specs, submittals and assemblies</span><span class="w">Shop drawings</span></h1>
-<p class="lede"><span class="d">Data sheets, SDS, details, specs and warranties, searched right on your phone.</span><span class="a">Drop in a Carlisle assembly letter or a spec. Check what it found, then save Word and PDF files.</span><span class="w">Drop in an assembly letter, a tapered layout and the roof plan. Get a to-scale 36" x 24" drawing set.</span></p>
+<h1 class="hero"><span class="d">Find any Carlisle document</span><span class="a">Make specs, submittals and assemblies</span><span class="w">Shop drawings</span><span class="x">Custom detail</span></h1>
+<p class="lede"><span class="d">Data sheets, SDS, details, specs and warranties, searched right on your phone.</span><span class="a">Drop in a Carlisle assembly letter or a spec. Check what it found, then save Word and PDF files.</span><span class="w">Drop in an assembly letter, a tapered layout and the roof plan. Get a to-scale 36" x 24" drawing set.</span><span class="x">Make one job-specific detail sheet from a description, the architect's drawings, or a hand sketch.</span></p>
 <form id="f" role="search">
 <input id="q" type="search" placeholder="Search, e.g. Sure-Weld SDS or curb detail" autocomplete="off" enterkeyhint="search" aria-label="Search Carlisle documents">
 </form>
@@ -446,7 +447,7 @@ h1.hero .w,.lede .w{display:none}body.v-drw h1.hero .d,body.v-drw h1.hero .a,bod
 <label class="f">What's going on and what to do (one note per line)<textarea id="d-cdn" rows="4" placeholder="e.g. Existing brick wall, 18 in. high&#10;Run membrane up the wall and terminate with termination bar&#10;Counterflash with surface-mounted metal"></textarea></label>
 <label class="f">Architect's detail reference<input id="d-cdr" placeholder="e.g. 5/A-501 (optional)"></label>
 <label class="f">Similar Carlisle detail<select id="d-cdsim"><option value="">None</option></select></label>
-<div class="tools" style="margin-top:10px"><button type="button" id="d-cdadd" class="pri">Add this detail</button><button type="button" id="d-cdx">Cancel</button></div>
+<div class="tools" id="d-cdbtns" style="margin-top:10px"><button type="button" id="d-cdadd" class="pri">Add this detail</button><button type="button" id="d-cdx">Cancel</button></div>
 <p class="msg" id="d-cdmsg"></p>
 </div>
 </div>
@@ -455,10 +456,36 @@ h1.hero .w,.lede .w{display:none}body.v-drw h1.hero .d,body.v-drw h1.hero .a,bod
 <p class="msg" id="d-gmsg"></p>
 <div class="outs" id="d-outs"></div>
 </section>
+<section id="det" aria-label="Make one custom detail">
+<p class="msg">Make a single detail sheet on its own, no letter or tapered layout needed. Describe the condition, cut the detail out of the architect's drawings, or use a photo of a hand sketch. Your notes go beside it, with your title block along the bottom.</p>
+<div class="card">
+<h2><span class="n">1</span>The detail</h2>
+<label class="f">Membrane (used to suggest a similar Carlisle detail)<select id="x-mem"><option value="EPDM">EPDM</option><option value="TPO" selected>TPO</option><option value="PVC">PVC</option><option value="FB-EPDM">FleeceBACK EPDM</option><option value="FB-TPO">FleeceBACK TPO</option><option value="FB-PVC">FleeceBACK PVC</option></select></label>
+<div class="tools" id="x-cdm" style="margin-top:10px"><button type="button" data-m="desc">Describe it</button><button type="button" data-m="plan">From the plans</button><button type="button" data-m="img">Sketch or photo</button></div>
+<div id="x-cdhost"></div>
+</div>
+<div class="card">
+<h2><span class="n">2</span>Title block</h2>
+<div class="grid">
+<label class="f">Project<input id="x-proj"></label>
+<label class="f">Location<input id="x-loc"></label>
+<label class="f">System<input id="x-sys" placeholder="e.g. 60-mil Sure-Weld TPO, fully adhered"></label>
+<label class="f">Detail no.<input id="x-no" placeholder="e.g. SD-1"></label>
+<label class="f">Scale<input id="x-scale" value="N.T.S."></label>
+<label class="f">Sheet size<select id="x-size"><option value="17x11">11" x 17"</option><option value="11x8.5">8.5" x 11"</option></select></label>
+<label class="f">Drawn by<input id="x-by"></label>
+<label class="f">Date<input id="x-date"></label>
+</div>
+<p class="msg">Company, logo, applicator and your contact info come from the Shop drawings title block, saved on this device.</p>
+</div>
+<div class="gobar"><button type="button" class="big" id="x-go">Pick how to make the detail</button></div>
+<p class="msg" id="x-gmsg"></p>
+<div class="outs" id="x-outs"></div>
+</section>
 <p class="note" id="about"></p>
 <dialog id="dlg"><img id="dimg" alt=""><div class="dbody"><h3 id="dt"></h3><p id="dd"></p><div class="acts"><a id="dopen" class="pri" target="_blank" rel="noopener">Open PDF</a><a id="dsite" target="_blank" rel="noopener">Carlisle page</a><button type="button" id="dclose">Close</button></div></div></dialog>
 </div></main>
-<nav class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tab-asm" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>Make documents</button><button type="button" role="tab" id="tab-docs" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Find documents</button><button type="button" role="tab" id="tab-drw" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M8 9v11M12 13h5M12 16h3"/></svg>Shop drawings</button></nav>
+<nav class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tab-asm" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>Make documents</button><button type="button" role="tab" id="tab-docs" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Find documents</button><button type="button" role="tab" id="tab-drw" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M8 9v11M12 13h5M12 16h3"/></svg>Shop drawings</button><button type="button" role="tab" id="tab-det" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V8l6-4v16M10 20h10V12l-4-3-6 3"/><path d="M3 20h18"/></svg>Custom detail</button></nav>
 
 
 <script>
