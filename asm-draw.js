@@ -877,11 +877,12 @@ function detailCell(c, d, x, y, w, h) { // title strip under each detail: bubble
 
 /* job-specific detail: one 11x8.5 page, drawing on the left (sketch/photo, crop of the architect's plan, or a Carlisle detail it is similar to), notes on the right.
    cd: { title, ref, simName, notes, img: {bytes, png}, base: bytes of a Carlisle detail PDF } */
-async function customDetailPdf(PDFLib, cd) {
+async function customDetailPdf(PDFLib, cd, o = {}) { // o: { size: [w,h] inches, tb: info for a title strip (single-detail sheets) }
   const { PDFDocument, StandardFonts } = PDFLib;
   const pdf = await PDFDocument.create(); const fonts = { r: await pdf.embedFont(StandardFonts.Helvetica), b: await pdf.embedFont(StandardFonts.HelveticaBold) };
-  const W = 11 * IN, H = 8.5 * IN, page = pdf.addPage([W, H]), c = ctx(PDFLib, pdf, page, fonts);
-  const m = 22, nw = 2.9 * IN, dx = m, dy = m, dw = W - 2 * m - nw - 10, dh = H - 2 * m;
+  const W = (o.size ? o.size[0] : 11) * IN, H = (o.size ? o.size[1] : 8.5) * IN, page = pdf.addPage([W, H]), c = ctx(PDFLib, pdf, page, fonts);
+  const big = W > 12 * IN, stripH = o.tb ? (big ? 1.45 : 1.25) * IN : 0;
+  const m = 22, nw = (big ? 3.6 : 2.9) * IN, dx = m, dy = m, dw = W - 2 * m - nw - 10, dh = H - 2 * m - (stripH ? stripH + 8 : 0);
   c.rect(dx, dy, dw, dh, { w: 0.8 });
   let drew = false;
   if (cd.img && cd.img.bytes) { try { const im = cd.img.png ? await pdf.embedPng(cd.img.bytes) : await pdf.embedJpg(cd.img.bytes); const sc = Math.min((dw - 16) / im.width, (dh - 16) / im.height), iw = im.width * sc, ih = im.height * sc; page.drawImage(im, { x: dx + (dw - iw) / 2, y: H - dy - (dh + ih) / 2, width: iw, height: ih }); drew = true; } catch (e) { } }
@@ -901,7 +902,35 @@ async function customDetailPdf(PDFLib, cd) {
   notes.forEach((t, i) => { c.text((i + 1) + '.', nx + 10, y, 8); y = c.wrap(t.toUpperCase(), nx + 24, y, 8, nw - 34) + 5; });
   const fy = dy + dh - 46; c.line(nx, fy, nx + nw, fy, { w: 0.5 });
   c.wrap('Job-specific detail. Installer to verify field conditions. Confirm with Carlisle where required for the warranty.', nx + 10, fy + 14, 6.8, nw - 20);
+  if (o.tb) await detailStrip(PDFLib, pdf, c, o.tb, m, H - m - stripH, W - 2 * m, stripH);
   return await pdf.save();
+}
+/* title strip across the bottom of a single-detail sheet: logo + company | project | prepared by | Carlisle | detail no. / scale / date / drawn by */
+async function detailStrip(PDFLib, pdf, c, I, x0, y0, w, h) {
+  const emb = async b => { if (!b) return null; try { b = b instanceof Uint8Array ? b : new Uint8Array(b); return b[0] === 0x89 ? await pdf.embedPng(b) : await pdf.embedJpg(b); } catch (e) { return null; } };
+  const logo = await emb(I.logo), mfr = await emb(I.mfrLogo), pad = 7, grey = [0.25, 0.25, 0.25];
+  c.rect(x0, y0, w, h, { w: 1.2 });
+  const cols = [0.2, 0.27, 0.2, 0.15, 0.18].map(f => f * w); let x = x0; const xs = cols.map(cw => { const a = x; x += cw; return a; });
+  xs.slice(1).forEach(xx => c.line(xx, y0, xx, y0 + h, { w: 0.8 }));
+  const lab = (t, xx, yy) => c.text(t.toUpperCase(), xx + pad, yy + 10, 6.2, { bold: true, c: grey });
+  // 1. company
+  { const cw = cols[0]; if (logo) { const sc = Math.min((cw - 2 * pad) / logo.width, (h - 30) / logo.height), iw = logo.width * sc, ih = logo.height * sc; c.page.drawImage(logo, { x: xs[0] + (cw - iw) / 2, y: c.H - (y0 + 5) - ih, width: iw, height: ih }); if (I.addr) c.text(I.addr, xs[0] + cw / 2, y0 + h - 16, 6.5, { align: 'center' }); }
+    else { c.wrap(I.company || 'Coastal Specified Products', xs[0] + pad, y0 + 24, 11, cw - 2 * pad, { bold: true }); if (I.addr) c.wrap(I.addr, xs[0] + pad, y0 + h - 26, 6.8, cw - 2 * pad); }
+    c.text('Carlisle SynTec Systems representative', xs[0] + cw / 2, y0 + h - 6, 6, { align: 'center', c: [0.3, 0.3, 0.3] }); }
+  // 2. project
+  { const cw = cols[1]; lab('Project / location', xs[1], y0); let e = c.wrap(String(I.project || '').toUpperCase(), xs[1] + pad, y0 + 26, 10.5, cw - 2 * pad, { bold: true }); c.wrap(String(I.location || '').toUpperCase(), xs[1] + pad, e + 1, 8, cw - 2 * pad);
+    if (I.system) c.wrap('SYSTEM: ' + String(I.system).toUpperCase(), xs[1] + pad, y0 + h - 10, 7, cw - 2 * pad); }
+  // 3. prepared by
+  { const cw = cols[2]; lab('Prepared by', xs[2], y0); let e = c.wrap(I.repName || '', xs[2] + pad, y0 + 26, 9.5, cw - 2 * pad, { bold: true }); [I.repPhone, I.repEmail].filter(Boolean).forEach(t => { e = c.wrap(t, xs[2] + pad, e, 7.5, cw - 2 * pad); });
+    if (I.applicator) c.wrap('Applicator: ' + I.applicator, xs[2] + pad, y0 + h - 10, 7, cw - 2 * pad); }
+  // 4. manufacturer
+  { const cw = cols[3]; lab('Roof system manufacturer', xs[3], y0); if (mfr) { const sc = Math.min((cw - 2 * pad) / mfr.width, (h * 0.42) / mfr.height), iw = mfr.width * sc, ih = mfr.height * sc; c.page.drawImage(mfr, { x: xs[3] + (cw - iw) / 2, y: c.H - (y0 + 16) - ih, width: iw, height: ih }); }
+    else c.text('CARLISLE SYNTEC SYSTEMS', xs[3] + cw / 2, y0 + 36, 8.5, { bold: true, align: 'center' });
+    c.text('800.479.6832  |  carlislesyntec.com', xs[3] + cw / 2, y0 + h - 8, 6, { align: 'center', c: [0.3, 0.3, 0.3] }); }
+  // 5. detail no., scale, date, drawn by
+  { const cw = cols[4], hx = xs[4], mid = y0 + h * 0.55; c.line(hx, mid, hx + cw, mid, { w: 0.6 }); c.line(hx + cw / 2, mid, hx + cw / 2, y0 + h, { w: 0.6 });
+    lab('Detail no.', hx, y0); c.text(String(I.dwgNo || '').toUpperCase(), hx + pad, y0 + h * 0.55 - 9, 17, { bold: true }); c.text('SCALE: ' + String(I.scale || 'N.T.S.').toUpperCase(), hx + cw - pad, y0 + 22, 7.5, { align: 'right', bold: true });
+    lab('Date', hx, mid); c.text(I.date || '', hx + pad, y0 + h - 8, 8.5); lab('Drawn by', hx + cw / 2, mid); c.text(I.drawnBy || '', hx + cw / 2 + pad, y0 + h - 8, 8.5); }
 }
 
 /* opts: { geo (feet), lay, lays:[{lay,title}], raw (letter text), perimW, zones, cut, info, details:[{bytes,label,feat}], slope:'1/4"', slopeIn, minTaper } */
