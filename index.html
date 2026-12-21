@@ -212,7 +212,7 @@ h1.hero .x,.lede .x{display:none}body.v-det h1.hero .d,body.v-det h1.hero .a,bod
 .zm{position:absolute;right:8px;top:8px;display:grid;gap:6px}.zm button{width:42px;height:42px;border-radius:10px;border:1px solid var(--line);background:#fff;color:#111;font-size:20px}
 .row2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;align-items:end;margin-top:10px}
 .chk{display:flex;gap:8px;align-items:center;min-height:44px;font-size:14px}
-.cdf{margin-top:12px;display:grid;gap:10px}.cdv{position:relative;overflow:auto;max-height:62vh;border:1px solid var(--line);border-radius:10px;margin-top:8px;background:#fff}.cdv canvas{display:block}.cdv.box canvas{touch-action:none;cursor:crosshair}#d-cdsel{position:absolute;border:2px solid var(--coral);background:rgba(255,107,74,.12);pointer-events:none}.cdprev{display:block;max-width:100%;max-height:50vh;margin:8px 0;border:1px solid var(--line);border-radius:8px;background:#fff}.tools button.pri{background:var(--coral);border-color:var(--coral);color:#fff}
+.cdf{margin-top:12px;display:grid;gap:10px}.cdv{position:relative;overflow:auto;max-height:62vh;border:1px solid var(--line);border-radius:10px;margin-top:8px;background:#fff}.cdv canvas{display:block}.cdv.box canvas{touch-action:none;cursor:crosshair}#d-cdsel{position:absolute;border:2px solid var(--coral);background:rgba(255,107,74,.12);pointer-events:none}.cdraw [data-c][hidden]{display:none}.cdraw .grp{margin-top:4px}.cdprev{display:block;max-width:100%;max-height:50vh;margin:8px 0;border:1px solid var(--line);border-radius:8px;background:#fff}.tools button.pri{background:var(--coral);border-color:var(--coral);color:#fff}
 .warn{color:var(--coral)}.outs .sec{background:var(--bg);color:var(--sea);border:1px solid var(--sea)}
 </style>
 </head>
@@ -445,6 +445,25 @@ h1.hero .x,.lede .x{display:none}body.v-det h1.hero .d,body.v-det h1.hero .a,bod
 <div id="d-cdiw" hidden><img id="d-cdip" alt="Sketch preview" class="cdprev"><div class="tools"><button type="button" id="d-cdrot">Rotate</button></div></div>
 </div>
 <label class="f">What's going on and what to do (one note per line)<textarea id="d-cdn" rows="4" placeholder="e.g. Existing brick wall, 18 in. high&#10;Run membrane up the wall and terminate with termination bar&#10;Counterflash with surface-mounted metal"></textarea></label>
+<div class="cdraw" id="d-dw">
+<p class="grp">Drawn detail</p>
+<div class="grid">
+<label class="f">Draw it as<select id="d-dcond"><option value="">Don't draw it (use the picture or Carlisle detail)</option><option value="parapet">Parapet / wall flashing</option><option value="curb">Curb / rooftop unit</option><option value="pipe">Pipe penetration</option><option value="edge">Roof edge (metal edge)</option><option value="drain">Roof drain</option></select></label>
+<label class="f">Membrane<select id="d-dmem"><option value="EPDM">EPDM</option><option value="TPO" selected>TPO</option><option value="PVC">PVC</option><option value="FB-EPDM">FleeceBACK EPDM</option><option value="FB-TPO">FleeceBACK TPO</option><option value="FB-PVC">FleeceBACK PVC</option></select></label>
+<label class="f" data-c="parapet curb">Flashing height above roof (in.)<input id="d-dh" inputmode="decimal" value="12"></label>
+<label class="f" data-c="parapet">Wall<select id="d-dwall"><option value="masonry">Masonry</option><option value="concrete">Concrete</option><option value="stud">Stud wall with sheathing</option></select></label>
+<label class="f" data-c="parapet">Top of flashing<select id="d-dtop"><option value="counter">Termination bar + metal counterflashing</option><option value="termbar">Termination bar only</option><option value="coping">Over the wall under metal coping</option></select></label>
+<label class="f" data-c="pipe">Pipe diameter (in.)<input id="d-dpipe" inputmode="decimal" value="4"></label>
+<label class="f" data-c="any">Membrane attachment<select id="d-datt"><option value="adhered">Fully adhered</option><option value="mf">Mechanically fastened</option></select></label>
+<label class="f" data-c="any">Roof deck<select id="d-ddeck"><option value="steel">Steel</option><option value="concrete">Concrete</option><option value="wood">Wood</option></select></label>
+<label class="f" data-c="any">Insulation<input id="d-dinsname" value="Polyiso insulation"></label>
+<label class="f" data-c="any">Insulation total thickness (in.)<input id="d-dinst" inputmode="decimal" value="3"></label>
+<label class="f" data-c="any">Insulation layers<select id="d-dinsn"><option>1</option><option selected>2</option><option>3</option></select></label>
+<label class="f" data-c="any">Cover board<input id="d-dcb" placeholder="e.g. 1/2&quot; SecurShield HD (blank = none)"></label>
+<label class="f" data-c="any">Vapor barrier<select id="d-dvb"><option value="">None</option><option value="1">Yes</option></select></label>
+</div>
+<label class="chk" id="d-dskw" hidden><input type="checkbox" id="d-dsk"> Also put my sketch small in the corner for reference</label>
+</div>
 <label class="f">Architect's detail reference<input id="d-cdr" placeholder="e.g. 5/A-501 (optional)"></label>
 <label class="f">Similar Carlisle detail<select id="d-cdsim"><option value="">None</option></select></label>
 <div class="tools" id="d-cdbtns" style="margin-top:10px"><button type="button" id="d-cdadd" class="pri">Add this detail</button><button type="button" id="d-cdx">Cancel</button></div>
@@ -457,10 +476,9 @@ h1.hero .x,.lede .x{display:none}body.v-det h1.hero .d,body.v-det h1.hero .a,bod
 <div class="outs" id="d-outs"></div>
 </section>
 <section id="det" aria-label="Make one custom detail">
-<p class="msg">Make a single detail sheet on its own, no letter or tapered layout needed. Describe the condition, cut the detail out of the architect's drawings, or use a photo of a hand sketch. Your notes go beside it, with your title block along the bottom.</p>
+<p class="msg">Make a single detail sheet on its own, no letter or tapered layout needed. Describe the condition or start from a hand sketch, and the app draws it as a section detail in the Carlisle style, with your notes beside it and your title block along the bottom. You can also cut a detail out of the architect's drawings.</p>
 <div class="card">
 <h2><span class="n">1</span>The detail</h2>
-<label class="f">Membrane (used to suggest a similar Carlisle detail)<select id="x-mem"><option value="EPDM">EPDM</option><option value="TPO" selected>TPO</option><option value="PVC">PVC</option><option value="FB-EPDM">FleeceBACK EPDM</option><option value="FB-TPO">FleeceBACK TPO</option><option value="FB-PVC">FleeceBACK PVC</option></select></label>
 <div class="tools" id="x-cdm" style="margin-top:10px"><button type="button" data-m="desc">Describe it</button><button type="button" data-m="plan">From the plans</button><button type="button" data-m="img">Sketch or photo</button></div>
 <div id="x-cdhost"></div>
 </div>
@@ -599,6 +617,6 @@ try{if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude\.ai|
 }
 </script>
 <script src="asm.js"></script><script src="asm-spec.js"></script><script src="asm-fasten.js"></script>
-<script src="asm-ui.js"></script><script src="asm-draw.js"></script><script src="asm-draw-ui.js"></script>
+<script src="asm-ui.js"></script><script src="asm-draw.js"></script><script src="asm-detail.js"></script><script src="asm-draw-ui.js"></script>
 </body>
 </html>

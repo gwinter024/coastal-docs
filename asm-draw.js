@@ -885,7 +885,10 @@ async function customDetailPdf(PDFLib, cd, o = {}) { // o: { size: [w,h] inches,
   const m = 22, nw = (big ? 3.6 : 2.9) * IN, dx = m, dy = m, dw = W - 2 * m - nw - 10, dh = H - 2 * m - (stripH ? stripH + 8 : 0);
   c.rect(dx, dy, dw, dh, { w: 0.8 });
   let drew = false;
-  if (cd.img && cd.img.bytes) { try { const im = cd.img.png ? await pdf.embedPng(cd.img.bytes) : await pdf.embedJpg(cd.img.bytes); const sc = Math.min((dw - 16) / im.width, (dh - 16) / im.height), iw = im.width * sc, ih = im.height * sc; page.drawImage(im, { x: dx + (dw - iw) / 2, y: H - dy - (dh + ih) / 2, width: iw, height: ih }); drew = true; } catch (e) { } }
+  if (cd.draw && root.DETAIL) { // line-work detail drawn by the app; a sketch, if kept, goes small in the corner for reference
+    root.DETAIL.draw(c, { x: dx, y: dy, w: dw, h: dh }, cd.draw, { title: cd.title, code: o.tb ? o.tb.dwgNo : '', sim: cd.simName, ref: cd.ref }); drew = true;
+  }
+  if (!drew && cd.img && cd.img.bytes) { try { const im = cd.img.png ? await pdf.embedPng(cd.img.bytes) : await pdf.embedJpg(cd.img.bytes); const sc = Math.min((dw - 16) / im.width, (dh - 16) / im.height), iw = im.width * sc, ih = im.height * sc; page.drawImage(im, { x: dx + (dw - iw) / 2, y: H - dy - (dh + ih) / 2, width: iw, height: ih }); drew = true; } catch (e) { } }
   if (!drew && cd.pdf && cd.pdf.bytes) { try { const [emb] = await pdf.embedPdf(cd.pdf.bytes, [cd.pdf.page || 0]); const sc = Math.min((dw - 16) / emb.width, (dh - 16) / emb.height); page.drawPage(emb, { x: dx + (dw - emb.width * sc) / 2, y: H - dy - (dh + emb.height * sc) / 2, xScale: sc, yScale: sc }); drew = true; } catch (e) { } }
   if (!drew && cd.base) { try { const [emb] = await pdf.embedPdf(cd.base, [0]); const sc = Math.min((dw - 16) / emb.width, (dh - 16) / emb.height); page.drawPage(emb, { x: dx + (dw - emb.width * sc) / 2, y: H - dy - (dh + emb.height * sc) / 2, xScale: sc, yScale: sc }); drew = true; } catch (e) { } }
   if (!drew) c.text('DRAWING TO FOLLOW', dx + dw / 2, dy + dh / 2, 16, { bold: true, align: 'center', c: [0.55, 0.55, 0.55] });
@@ -901,6 +904,7 @@ async function customDetailPdf(PDFLib, cd, o = {}) { // o: { size: [w,h] inches,
   const notes = String(cd.notes || '').split(/\n+/).map(t => t.trim()).filter(Boolean);
   notes.forEach((t, i) => { c.text((i + 1) + '.', nx + 10, y, 8); y = c.wrap(t.toUpperCase(), nx + 24, y, 8, nw - 34) + 5; });
   const fy = dy + dh - 46; c.line(nx, fy, nx + nw, fy, { w: 0.5 });
+  if (cd.draw && cd.inset && cd.inset.bytes) { try { const im = cd.inset.png ? await pdf.embedPng(cd.inset.bytes) : await pdf.embedJpg(cd.inset.bytes); const room = fy - y - 30; if (room > 50) { const sc = Math.min((nw - 20) / im.width, Math.min(room, 2.4 * IN) / im.height), iw = im.width * sc, ih = im.height * sc, ix = nx + (nw - iw) / 2, iy = fy - ih - 18; c.text('FIELD SKETCH (REFERENCE ONLY)', nx + 10, iy - 5, 6.5, { bold: true }); page.drawImage(im, { x: ix, y: H - iy - ih, width: iw, height: ih }); c.rect(ix, iy, iw, ih, { w: 0.4 }); } } catch (e) { } }
   c.wrap('Job-specific detail. Installer to verify field conditions. Confirm with Carlisle where required for the warranty.', nx + 10, fy + 14, 6.8, nw - 20);
   if (o.tb) await detailStrip(PDFLib, pdf, c, o.tb, m, H - m - stripH, W - 2 * m, stripH);
   return await pdf.save();
@@ -1055,7 +1059,7 @@ function defaultNotes(o) {
   ];
 }
 
-Object.assign(DRAW_X, { customDetailPdf, toFeet, sectionCut, layersOf, pickDetails, buildSet, inPoly, onEdge, SCALES, fmtFtIn, zonesOf, zoneParse, shopNotes, zoneGeom });
+Object.assign(DRAW_X, { ctx, customDetailPdf, toFeet, sectionCut, layersOf, pickDetails, buildSet, inPoly, onEdge, SCALES, fmtFtIn, zonesOf, zoneParse, shopNotes, zoneGeom });
 
 const DRAW = Object.assign({ pagePaths, pageWords, readTapered, findScale, parseFt, area }, DRAW_X);
 if (typeof module !== 'undefined' && module.exports) module.exports = DRAW; else root.DRAW = DRAW;
