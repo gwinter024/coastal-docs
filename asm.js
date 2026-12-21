@@ -59,6 +59,8 @@ function parseLetter(lines) {
   const re = grab(/^Re:?/i);
   L.project = re[0] || '';
   L.location = re[1] || '';
+  // "Re: Harrison HS Fitness Center Addition, Harrison, NY" on one line: split off the town
+  { const m = !L.location && /^(.{4,}?),\s*([A-Za-z .'-]+,\s*(?:[A-Z]{2}|New York|New Jersey|Connecticut|Pennsylvania)\b.*)$/.exec(L.project); if (m) { L.project = m[1]; L.location = m[2]; } }
 
   let s = lines.findIndex(l => /acknowledge|following\b.{0,25}\broof(ing)? (system|assembl)/i.test(l.text));
   if (s < 0) { const w = lines.findIndex(l => /^To Whom It May Concern|^Dear\b/i.test(l.text)); if (w >= 0) s = w; }
@@ -72,10 +74,15 @@ function parseLetter(lines) {
   for (const l of lines.slice(s, e)) if (l.segs.length > 1 && LABEL_RE.test(clean(l.segs[0].str))) vx.push(Math.round(l.segs[1].x));
   const valueX = vx.length ? vx.sort((a, b) => vx.filter(v => v === b).length - vx.filter(v => v === a).length)[0] : margin + 100;
 
-  let opt = null, field = null;
+  let opt = null, field = null, uplift = '';
   const newOpt = title => { opt = { title, fields: [], warranty: { years: '', mph: '' } }; L.options.push(opt); field = null; };
+  // boilerplate between the opening and the first assembly (it must not become an option title)
+  const PROSE = /^Please note that additional perimeter|perimeter zone width enhancements|considerations for compliance with building code|^Submitted for inclusion|project specific uplift pressures|system is to resist:?$/i;
   for (const l of lines.slice(s, e)) {
     const first = clean(l.segs[0].str);
+    if (!field && PROSE.test(l.text)) continue;
+    // "Zone 1 (field) -78 psf; Zone 2 ..." line under the uplift sentence: keep it as a field
+    if (!field && /Zone\s*1\b.*psf/i.test(l.text)) { uplift = clean((uplift + ' ' + l.text)); continue; }
     const m = LABEL_RE.exec(first);
     const inline = !m && atM(l) && /^([A-Z][A-Za-z \/&-]{1,30}):\s+(.+)$/.exec(l.text);
     if ((m || inline) && atM(l) && !/^Option\b/i.test(first)) {
@@ -92,6 +99,8 @@ function parseLetter(lines) {
   }
   // keep only real assemblies (header lines such as Attn:/Re: never make an option)
   L.options = L.options.filter(o => o.fields.some(f => /membrane|insulation|board|deck|barrier|underlayment/i.test(f.label)));
+  if (!uplift) { const u = lines.slice(0, e).find(l => /Zone\s*1\b.*psf/i.test(l.text)); if (u) uplift = u.text; }
+  if (uplift) L.options.forEach(o => { if (!o.fields.some(f => /uplift/i.test(f.label))) o.fields.unshift({ label: 'Uplift Pressures', value: uplift }); });
   if (!L.options.length) L.options.push({ title: '', fields: [], warranty: { years: '', mph: '' } });
   const wre = /(\d{1,2})[- ]year[^.]{0,60}?(\d{2,3})[- ]?MPH/i;
   const gw = wre.exec(L.closing) || wre.exec(L.raw);
@@ -102,6 +111,8 @@ function parseLetter(lines) {
     if (!o.title) o.title = L.options.length > 1 ? 'Option ' + (i + 1) : 'Assembly';
     o.title = o.title.replace(/\s*[–-]\s*(\d)/, ' $1');
   });
+  // a Roof Assembly letter written by this app (not by Carlisle)
+  L.own = /NOT a Carlisle generated assembly/i.test(L.raw);
   const sg = lines.findIndex(l => /^Sincerely/i.test(l.text));
   if (sg >= 0) { const n = lines.slice(sg + 1, sg + 6).map(l => l.text); const i = n.findIndex(t => /Analyst|Manager|Engineer|Specialist|Director/i.test(t)); if (i > 0) L.signer = n[i - 1] + ', ' + n[i]; }
   return L;
@@ -468,6 +479,8 @@ function specModel(letter, a, s) {
   // s: {project, rep:{name,company,phone,email}, notes:true, rvalue}
   const fam = a.mem.fam || 'EPDM';
   const [num, title, incl, memArt] = SECT[fam];
+  // assembly read from a spec, or a Roof Assembly letter this app wrote: not a Carlisle letter
+  const own = !!(letter.own || letter.src === 'spec');
   const M = [];
   const P = (st, t) => M.push([st, t]);
   const note = t => { if (s.notes !== false) P('ARCATnote', '** NOTE TO SPECIFIER ** ' + t); };
@@ -478,7 +491,7 @@ function specModel(letter, a, s) {
   const areas = a.opts.map(o => o.title).filter(t => t && !/^(assembly|option \d+)$/i.test(t));
   if (areas.length) P('ARCATTitle', areas.join(' / '));
   P('ARCATNormal', '');
-  P('ARCATNormal', 'Based on Carlisle assembly letter' + (letter.date ? ' dated ' + letter.date : '') + (letter.signer ? ' (' + letter.signer + ')' : '') + '. Roof areas: ' + a.opts.map(o => o.title).join('; ') + '.');
+  P('ARCATNormal', 'Based on ' + (own ? 'roof assembly' : 'Carlisle assembly letter') + (letter.date ? ' dated ' + letter.date : '') + (letter.signer ? ' (' + letter.signer + ')' : '') + '. Roof areas: ' + a.opts.map(o => o.title).join('; ') + '.');
   P('ARCATNormal', '');
   // PART 1
   P('ARCATPart', 'GENERAL');
@@ -654,7 +667,7 @@ function specModel(letter, a, s) {
     P('ARCATParagraph', 'Remove the RapidLock fleece release film on one half of the sheet starting from the split in the liner at the middle of the sheet, or pull both release liners off simultaneously from underneath the membrane at a low angle.');
     P('ARCATParagraph', `Roll the membrane onto the substrate while avoiding wrinkles. Maintain a large curve (radius) on the leading edge of the membrane to help eliminate creases and bubbles that cannot be removed after the sheet is in place.`);
     P('ARCATParagraph', `Broom the sheet and then roll the membrane in place using a 30" wide 150-lb weighted segmented roller, starting from the middle of the sheet and working towards the outer edge.`);
-  } else if (m.fleece) {
+  } else if (m.fleece && m.att !== 'mf') {
     P('ARCATArticle', 'MEMBRANE PLACEMENT AND ATTACHMENT (FleeceBACK Fully Adhered)');
     const memTxt = a.opts.flatMap(o => o.fields).filter(f => /membrane/i.test(f.label)).map(f => f.value).join(' ');
     const msp = (/(\d+(?:\.\d+)?)\s*(?:["”″]|-?inch(?:es)?)?\s*(?:o\.?c\.?|on[- ]center)/i.exec(memTxt) || [])[1];
@@ -667,7 +680,10 @@ function specModel(letter, a, s) {
       const f = o.fields.find(f => /membrane/i.test(f.label)); if (!f) continue;
       const i = f.value.search(/mechanically (fastened|attached)/i); if (i < 0) continue;
       const how = noMark(f.value.slice(i)).replace(/\s*\[[^\]]*\]/g, '').replace(/\s+/g, ' ').replace(/^mechanically (fastened|attached)\s*/i, '').replace(/\band (fastened|secured|attached) with\b/i, 'with').replace(/\.$/, '');
-      P('ARCATParagraph', `${a.opts.length > 1 ? o.title + ': ' : ''}Secure the membrane ${how}, centered over the pre-printed marks approximately 1-1/2 inches from the edge of the membrane sheet.`);
+      // first sentence = fasteners and plates; the rest (sheet widths, half sheets, coastal note) gets its own paragraph
+      const k = how.search(/\.\s+(?=[A-Z0-9])/), first = k < 0 ? how : how.slice(0, k), rest = k < 0 ? '' : how.slice(k + 1).trim();
+      P('ARCATParagraph', `${a.opts.length > 1 ? o.title + ': ' : ''}Secure the membrane ${first}, centered over the pre-printed marks approximately 1-1/2 inches from the edge of the membrane sheet.`);
+      if (rest) P('ARCATParagraph', rest.replace(/\.?$/, '.'));
     }
     P('ARCATParagraph', "Install adjoining membrane sheets in the same manner, overlapping to cover the fasteners and plates, in accordance with the manufacturer's current application requirements.");
   } else {
@@ -716,6 +732,8 @@ function specModel(letter, a, s) {
   P('ARCATParagraph', 'Protect installed products until completion of project.');
   P('ARCATParagraph', 'Touch-up, repair or replace damaged products before Substantial Completion.');
   P('ARCATEndOfSection', 'END OF SECTION');
+  // don't call our own assembly a Carlisle letter (the Submittals line still asks for Carlisle's letter)
+  if (own) M.forEach(r => { if (!/^Carlisle assembly letter confirming/.test(r[1])) r[1] = r[1].replace(/(the|in) Carlisle assembly letter/g, '$1 roof assembly'); });
   return { num, title, fam, model: M };
 }
 
