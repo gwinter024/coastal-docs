@@ -217,7 +217,7 @@ function areaRows(opt, ctx) {
       mem.push({ label: 'Seam Fastening', value: `Seam fastener spacing and number of perimeter half sheets for ${dk === 'osb' ? 'an OSB' : 'a lightweight concrete, gypsum or Tectum'} deck are set by Carlisle ${dk === 'osb' ? 'Table X' : 'Table XI'} for the deck thickness (maximum 20-year warranty). Confirm with Carlisle before bidding.` });
     } else if (mfIdx(ctx.mph) >= 5) {
       const [s60, s100] = MF_ALL[mfIdx(ctx.mph) - 5];
-      if (!memSays) mem.push({ label: 'Seam Fastening', value: `All membrane sheets ${sh.all} wide (half sheets) across the entire roof, seams fastened with ${fz} at ${hi ? s100 : s60}" o.c. (${src}).` });
+      if (!memSays) mem.push({ label: 'Seam Fastening', value: `All membrane sheets ${sh.all} wide (half sheets) across the entire roof, seams fastened ${hi ? s100 : s60}" o.c. with ${fz} (${src}).` });
     } else {
       const mv = clean(memF.value);
       const wantNarrow = /(?:^|[^\d.])8\s*(?:'|’|ft|feet|foot)|81\s*(?:"|”|inch)/i.test(mv) && !/(?:^|[^\d.])1[02]\s*(?:'|’|ft|feet|foot)/i.test(mv);
@@ -231,15 +231,16 @@ function areaRows(opt, ctx) {
       const sw = (/(?:^|[^\d.])(8|10|12)\s*(?:'|’|ft|feet|foot)\s*(?:-?\s*0"?\s*)?wide/i.exec(mv) || [])[1];
       const fw = fb ? (fam === 'TPO' && (mfIdx(ctx.mph) >= 3 || years >= 30) ? "6'" : sw ? sw + "'" : sh.wide) : narrow ? sh.narrow : wide12 ? "12'" : sh.wide;
       const pw = sh.pw[narrow ? 'narrow' : 'wide'];
-      if (!memSays) mem.push({ label: 'Seam Fastening', value: `${fw} wide field sheets, seams fastened with ${fz} at ${spacing}" o.c.${row[3] ? ` (12" o.c. allowed with ${xtra}).` : ''} Perimeter half sheets fastened the same way (${src}).` });
+      if (!memSays) mem.push({ label: 'Seam Fastening', value: `${fw} wide field sheets, seams fastened ${spacing}" o.c. with ${fz}${row[3] ? ` (12" o.c. allowed with ${xtra})` : ''}.` });
       const d = ctx.dist || '';
       // distance chosen: 4 miles or less = Carlisle's coastal column, never fewer than 3
       let cnt, psp = spacing;
       if (d === 'near') { cnt = Math.max(near, 3); psp = row[4] || spacing; }
       else cnt = far;
       if (!(stated && stated >= cnt)) {
-        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide), seams fastened ${psp}" o.c. with ${fz}, along every roof edge, parapet, expansion joint and penthouse wall.${stated ? ` The spec shows ${stated}.` : ''}` });
+        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide), seams fastened ${psp}" o.c., along every roof edge, parapet, expansion joint and penthouse wall.${stated ? ` The spec shows ${stated}.` : ''}` });
       }
+      if (mem.length) mem.push({ label: 'Source', value: `(${src}).` });
     }
     // distance not chosen and the town has shoreline nearby: note the 3-half-sheet minimum
     if (!ctx.dist && coastalTown(ctx.location)) mem.push({ label: 'Coastal Note', value: COAST_NOTE });
@@ -315,7 +316,10 @@ function areaRows(opt, ctx) {
       }
       if (isTop) topDone = true;
     }
-    if (txt) layer.set(x.i, { label: 'Plate Pattern', value: txt });
+    if (txt) {
+      txt = txt.replace(/^Top layer \(tapered\): /, 'Tapered: ').replace(/^Top layer: /, '');
+      layer.set(x.i, { label: 'Plate Pattern', value: txt.charAt(0).toUpperCase() + txt.slice(1) });
+    }
   });
   return { mem, layer, notes };
 }
@@ -326,26 +330,20 @@ function addFastening(L, opts) {
   const ctx = { years: o.years || (L.warranty && L.warranty.years) || '', mph: o.mph || (L.warranty && L.warranty.mph) || '', dist: o.dist || '', att: o.att || '', location: o.location != null ? o.location : (L.location || ''), text: L.text || L.raw || '', height: o.height || 0 };
   const notes = [];
   for (const op of L.options) {
-    // rows added before are rebuilt; rows the user changed are kept in their place
-    const edited = op.fields.filter(f => f.auto === 'fasten' && f.edited);
-    const base = op.fields.filter(f => f.auto !== 'fasten');
-    const r = areaRows({ title: op.title, fields: base }, ctx);
-    let memI = base.findIndex(f => /^membrane$/i.test(f.label));
-    if (memI < 0) memI = base.findIndex(f => /membrane/i.test(f.label));
-    const seen = {}, anchors = base.map(f => { seen[f.label] = (seen[f.label] || 0) + 1; return f.label + '#' + seen[f.label]; });
-    const used = new Set();
-    const put = (out, row, anchor) => {
-      const e = edited.find(x => x.label === row.label && x.anchor === anchor && !used.has(x));
-      if (e) { used.add(e); out.push(e); } else out.push({ label: row.label, value: row.value, auto: 'fasten', anchor });
-    };
-    const out = [];
-    base.forEach((f, i) => {
-      out.push(f);
-      if (i === memI) for (const m of r.mem) put(out, m, 'mem');
-      const ly = r.layer.get(i); if (ly) put(out, ly, anchors[i]);
-    });
-    for (const e of edited) if (!used.has(e)) out.push(e);
-    op.fields = out;
+    // older versions added separate rows: drop them
+    op.fields = op.fields.filter(f => f.auto !== 'fasten');
+    // take back the text added last time; if the user rewrote it, leave that line alone
+    for (const f of op.fields) if (f.add) {
+      if (f.value.includes(f.add)) f.value = f.value.replace(' ' + f.add, '').replace(f.add, '').trim();
+      else f.keep = true;
+      delete f.add;
+    }
+    const r = areaRows({ title: op.title, fields: op.fields }, ctx);
+    let memI = op.fields.findIndex(f => /^membrane$/i.test(f.label));
+    if (memI < 0) memI = op.fields.findIndex(f => /membrane/i.test(f.label));
+    const append = (f, txt) => { if (!f || f.keep || !txt) return; f.value = f.value.trim() + ' ' + txt; f.add = txt; };
+    if (memI >= 0) append(op.fields[memI], r.mem.map(m => m.value).join(' '));
+    r.layer.forEach((ly, i) => append(op.fields[i], ly.value));
     notes.push(...r.notes);
   }
   return [...new Set(notes)];

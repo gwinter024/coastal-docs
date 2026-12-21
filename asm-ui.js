@@ -166,7 +166,7 @@ $('chk-save').addEventListener('click', async () => { try { await saveOut(await 
 function renderOpts() {
   const L = S.letter;
   $('a-opts').innerHTML = L.options.map((o, i) => `<div class="opt"><label><input type="checkbox" data-opt="${i}" ${S.sel.includes(i) ? 'checked' : ''}>${esc(o.title)}</label>
-    ${o.fields.map((f, j) => `<div class="fld${f.auto ? ' auto' : ''}"><b>${esc(f.label)}${f.auto ? ' <small>Added</small>' : ''}</b><textarea rows="${Math.min(6, Math.max(1, Math.ceil(f.value.length / 42)))}" id="fv-${i}-${j}" data-o="${i}" data-f="${j}" aria-label="${esc(o.title + ' ' + f.label)}">${esc(f.value)}</textarea></div>`).join('')}</div>`).join('');
+    ${o.fields.map((f, j) => `<div class="fld${f.add ? ' auto' : ''}"><b>${esc(f.label)}${f.add ? ' <small>Pattern added</small>' : ''}</b><textarea rows="${Math.min(6, Math.max(1, Math.ceil(f.value.length / 42)))}" id="fv-${i}-${j}" data-o="${i}" data-f="${j}" aria-label="${esc(o.title + ' ' + f.label)}">${esc(f.value)}</textarea></div>`).join('')}</div>`).join('');
 }
 $('a-opts').addEventListener('change', e => {
   const c = e.target.closest('[data-opt]'); if (!c) return;
@@ -195,7 +195,7 @@ function fasten() {
     if (f) f.value = v; else op.fields.unshift({ label: 'Building Height', value: v });
   }
   ASMF.addFastening(S.letter, { location: $('a-loc').value, height: ht > 0 ? ht : 0, years: $('a-yrs').value.trim(), mph: $('a-mph').value.trim(), dist: $('a-dist').value, att: $('a-att').value });
-  $('a-fast').hidden = !S.letter.options.some(o => o.fields.some(f => f.auto));
+  $('a-fast').hidden = !S.letter.options.some(o => o.fields.some(f => f.add));
   renderOpts();
 }
 ['a-yrs', 'a-mph'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(fasten, 500); }));
@@ -204,7 +204,7 @@ $('a-att').addEventListener('change', fasten);
 $('a-loc').addEventListener('change', () => { if (S.letter && S.fromSpec) fasten(); });
 $('a-ht').addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(fasten, 500); });
 // rebuild the added rows after a membrane, insulation, deck or height row is changed (on leaving the box)
-$('a-opts').addEventListener('change', e => { const t = e.target.closest('textarea[data-o]'); if (!t) return; const f = S.letter.options[+t.dataset.o].fields[+t.dataset.f]; if (f && !f.auto) fasten(); });
+$('a-opts').addEventListener('change', e => { const t = e.target.closest('textarea[data-o]'); if (!t) return; const f = S.letter.options[+t.dataset.o].fields[+t.dataset.f]; if (f) fasten(); });
 $('a-attn').addEventListener('input', () => localStorage.setItem('cd_asm_attn', $('a-attn').value));
 function longDate() { return new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); }
 
