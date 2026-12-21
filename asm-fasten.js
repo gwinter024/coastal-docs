@@ -238,9 +238,8 @@ function areaRows(opt, ctx) {
       if (d === 'near') { cnt = Math.max(near, 3); psp = row[4] || spacing; }
       else cnt = far;
       if (!(stated && stated >= cnt)) {
-        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide), seams fastened ${psp}" o.c., along every roof edge, parapet, expansion joint and penthouse wall.${stated ? ` The spec shows ${stated}.` : ''}` });
+        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide), seams fastened ${psp}" o.c.${stated ? ` The spec shows ${stated}.` : ''}` });
       }
-      if (mem.length) mem.push({ label: 'Source', value: `(${src}).` });
     }
     // distance not chosen and the town has shoreline nearby: note the 3-half-sheet minimum
     if (!ctx.dist && coastalTown(ctx.location)) mem.push({ label: 'Coastal Note', value: COAST_NOTE });
@@ -341,7 +340,9 @@ function addFastening(L, opts) {
     const r = areaRows({ title: op.title, fields: op.fields }, ctx);
     let memI = op.fields.findIndex(f => /^membrane$/i.test(f.label));
     if (memI < 0) memI = op.fields.findIndex(f => /membrane/i.test(f.label));
-    const append = (f, txt) => { if (!f || f.keep || !txt) return; f.value = f.value.trim() + ' ' + txt; f.add = txt; };
+    // no table or guide references in the letter (Gerard)
+    const noSrc = t => t.replace(/\s*\((?:Carlisle|Insulation Field Guide)\b[^()]*(?:\([^()]*\)[^()]*)*\)/g, '').replace(/\s+\./g, '.').trim();
+    const append = (f, txt) => { txt = txt && noSrc(txt); if (!f || f.keep || !txt) return; f.value = f.value.trim() + ' ' + txt; f.add = txt; };
     if (memI >= 0) append(op.fields[memI], r.mem.map(m => m.value).join(' '));
     r.layer.forEach((ly, i) => append(op.fields[i], ly.value));
     notes.push(...r.notes);
