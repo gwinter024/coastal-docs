@@ -104,7 +104,9 @@ async function readLetter(file) {
     $('a-proj').value = L.project; $('a-loc').value = L.location; $('a-date').value = L.date;
     $('s-title').value = L.project; $('b-date').value = today(); $('b-con').value = guessContractor(L);
     $('outs').innerHTML = ''; $('gmsg').textContent = '';
-    renderOpts(); refresh(true); runCheck();
+    $('a-dist').value = ''; $('a-attn-l').hidden = !fromSpec; $('a-attn').value = (L.attn || []).join('\n') || localStorage.getItem('cd_asm_attn') || '';
+    if (fromSpec && !L.date) { L.date = longDate(); $('a-date').value = L.date; }
+    renderOpts(); refresh(true); fasten(); runCheck();
     $('rev').hidden = false;
     $('rev').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   } catch (e) {
@@ -163,7 +165,7 @@ $('chk-save').addEventListener('click', async () => { try { await saveOut(await 
 function renderOpts() {
   const L = S.letter;
   $('a-opts').innerHTML = L.options.map((o, i) => `<div class="opt"><label><input type="checkbox" data-opt="${i}" ${S.sel.includes(i) ? 'checked' : ''}>${esc(o.title)}</label>
-    ${o.fields.map((f, j) => `<div class="fld"><b>${esc(f.label)}</b><textarea rows="${Math.min(6, Math.max(1, Math.ceil(f.value.length / 42)))}" id="fv-${i}-${j}" data-o="${i}" data-f="${j}" aria-label="${esc(o.title + ' ' + f.label)}">${esc(f.value)}</textarea></div>`).join('')}</div>`).join('');
+    ${o.fields.map((f, j) => `<div class="fld${f.auto ? ' auto' : ''}"><b>${esc(f.label)}${f.auto ? ' <small>Added</small>' : ''}</b><textarea rows="${Math.min(6, Math.max(1, Math.ceil(f.value.length / 42)))}" id="fv-${i}-${j}" data-o="${i}" data-f="${j}" aria-label="${esc(o.title + ' ' + f.label)}">${esc(f.value)}</textarea></div>`).join('')}</div>`).join('');
 }
 $('a-opts').addEventListener('change', e => {
   const c = e.target.closest('[data-opt]'); if (!c) return;
@@ -174,10 +176,25 @@ $('a-opts').addEventListener('change', e => {
 let tm;
 $('a-opts').addEventListener('input', e => {
   const t = e.target.closest('textarea[data-o]'); if (!t) return;
-  S.letter.options[+t.dataset.o].fields[+t.dataset.f].value = t.value;
+  const fd = S.letter.options[+t.dataset.o].fields[+t.dataset.f];
+  fd.value = t.value; if (fd.auto) fd.edited = true;
   clearTimeout(tm); tm = setTimeout(() => refresh(true), 400);
 });
 ['a-yrs', 'a-mph'].forEach(id => $(id).addEventListener('input', () => refresh(false)));
+/* fastening patterns from Carlisle's tables when the spec does not lay them out (spec-made assemblies only) */
+let ft;
+function fasten() {
+  const on = !!(S.letter && S.fromSpec && self.ASMF);
+  $('a-dist-l').hidden = !on; $('a-fast').hidden = true;
+  if (!on) return;
+  ASMF.addFastening(S.letter, { years: $('a-yrs').value.trim(), mph: $('a-mph').value.trim(), dist: $('a-dist').value });
+  $('a-fast').hidden = !S.letter.options.some(o => o.fields.some(f => f.auto));
+  renderOpts();
+}
+['a-yrs', 'a-mph'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(fasten, 500); }));
+$('a-dist').addEventListener('change', fasten);
+$('a-attn').addEventListener('input', () => localStorage.setItem('cd_asm_attn', $('a-attn').value));
+function longDate() { return new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); }
 
 function refresh(rebuild) {
   if (!S.letter) return;
@@ -317,13 +334,17 @@ $('go').addEventListener('click', async () => {
     const base = fname(L.project);
     let asmPdf = null;
     if (S.fromSpec && (o.asm || o.sub)) {
-      const ao = { contact: rep, source: S.name.replace(/\.(docx|pdf)$/i, ''), years: a.years, mph: a.mph, date: today(), only: S.sel };
+      // Coastal letterhead: logo and address from the shop drawing title block settings (saved on this device)
+      let tb = {}; try { tb = JSON.parse(localStorage.getItem('cd_drw_tb') || '{}'); } catch (e) { }
+      let logo = null;
+      if (tb.logo) { const b = atob(tb.logo.split(',')[1] || ''); logo = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) logo[i] = b.charCodeAt(i); }
+      else logo = await fetch('logo.jpg').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && new Uint8Array(b)).catch(() => null);
+      const attn = $('a-attn').value.split('\n').map(t => t.trim()).filter(Boolean);
+      const ao = { contact: Object.assign({ addr: tb.addr || '' }, rep), years: a.years, mph: a.mph, date: L.date || longDate(), only: S.sel, attn, logo };
       asmPdf = await ASM_PDF(ao);
       if (o.asm) {
-        prog(0.02, 'Writing the roof assembly…');
-        const z = new JSZip();
-        for (const [k, v] of Object.entries(ASM.docxParts(tpl, SPEC.assemblyModel(L, ao)))) z.file(k, v);
-        const blob = await z.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+        prog(0.02, 'Writing the roof assembly letter…');
+        const blob = new Blob([await SPEC.assemblyDocx(JSZip, L, ao)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
         S.outs.push({ name: `${base} - Roof Assembly.docx`, blob, label: 'Roof assembly (Word)' });
         S.outs.push({ name: `${base} - Roof Assembly.pdf`, blob: new Blob([asmPdf], { type: 'application/pdf' }), label: 'Roof assembly (PDF)' });
       }
