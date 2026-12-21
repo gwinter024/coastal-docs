@@ -76,7 +76,28 @@ const FB_SHEETS = {
   PVC: { wide: "10'", narrow: "10'", pw: { wide: "5'", narrow: "5'" }, all: "5'", tbl: 'FleeceBACK Specification, Attachment II, Table IX' },
   EPDM: { wide: "10'", narrow: "10'", pw: { wide: "5' (10' sheet fastened down the middle at 12\" o.c.)", narrow: "5' (10' sheet fastened down the middle at 12\" o.c.)" }, all: "5'", tbl: 'FleeceBACK Specification, Attachment II, Table IX' },
 };
-const COAST_NOTE = 'Within 4 miles of a coastline or large body of water: a minimum of 3 perimeter half sheets is required along every roof edge.';
+const COAST_NOTE = 'If the building is within 4 miles of a body of water, 3 perimeter half sheets minimum.';
+/* towns with some area within about 4 miles of the ocean, a bay, the Sound or a large river (NY metro, Long Island, NJ, CT shore).
+   Used only when the distance is not chosen: the letter then carries the coastal note. */
+const COAST_TOWNS = ('new york|manhattan|brooklyn|bronx|queens|staten island|long island city|astoria|flushing|jamaica|far rockaway|rockaway|howard beach|college point|whitestone|bayside|douglaston|' +
+  // Nassau
+  'valley stream|elmont|lynbrook|rockville centre|oceanside|island park|long beach|lido beach|point lookout|atlantic beach|lawrence|inwood|cedarhurst|woodmere|hewlett|far rockaway|east rockaway|baldwin|freeport|merrick|north merrick|bellmore|north bellmore|wantagh|seaford|massapequa|massapequa park|north massapequa|roosevelt|uniondale|hempstead|west hempstead|garden city|malverne|oceanside|' +
+  'great neck|kings point|port washington|manhasset|sands point|roslyn|glen cove|sea cliff|glen head|oyster bay|bayville|locust valley|mill neck|centre island|cove neck|syosset|jericho|east norwich|plainview|bethpage|hicksville|levittown|westbury|carle place|mineola|new hyde park|' +
+  // Suffolk
+  'amityville|copiague|lindenhurst|babylon|west babylon|north babylon|bay shore|brightwaters|islip|east islip|islip terrace|sayville|west sayville|oakdale|bohemia|holbrook|ronkonkoma|bayport|blue point|patchogue|east patchogue|medford|bellport|brookhaven|shirley|mastic|mastic beach|center moriches|east moriches|moriches|eastport|westhampton|westhampton beach|quogue|hampton bays|southampton|bridgehampton|sag harbor|east hampton|amagansett|montauk|riverhead|jamesport|mattituck|cutchogue|southold|greenport|orient|shelter island|wading river|shoreham|rocky point|sound beach|miller place|mount sinai|port jefferson|port jefferson station|setauket|east setauket|stony brook|st. james|saint james|smithtown|kings park|fort salonga|northport|east northport|centerport|greenlawn|huntington|huntington station|cold spring harbor|lloyd harbor|lloyd neck|halesite|commack|deer park|dix hills|melville|farmingdale|' +
+  // Westchester / Hudson
+  'yonkers|mount vernon|new rochelle|pelham|larchmont|mamaroneck|rye|rye brook|port chester|harrison|white plains|scarsdale|hastings-on-hudson|dobbs ferry|irvington|tarrytown|sleepy hollow|ossining|croton-on-hudson|peekskill|nyack|piermont|haverstraw|newburgh|beacon|poughkeepsie|kingston|' +
+  // New Jersey
+  'jersey city|hoboken|weehawken|union city|west new york|north bergen|edgewater|fort lee|bayonne|newark|elizabeth|linden|perth amboy|sayreville|south amboy|keyport|keansburg|atlantic highlands|highlands|sea bright|red bank|long branch|asbury park|belmar|point pleasant|toms river|seaside heights|lavallette|brick|bradley beach|ocean grove|spring lake|manasquan|' +
+  // Connecticut shore
+  'greenwich|stamford|darien|norwalk|westport|fairfield|bridgeport|stratford|milford|new haven|west haven|east haven|branford|guilford|madison|old saybrook|new london|groton|mystic').split('|');
+const WATER_WORDS = /\b(beach|bay|harbor|harbour|shore|shores|island|point|port|neck|haven|sound|cove|inlet|marina|landing|on-hudson|waterfront)\b/i;
+function coastalTown(loc) {
+  const t = String(loc || '').toLowerCase().replace(/\s+/g, ' ');
+  if (!t.trim()) return false;
+  if (WATER_WORDS.test(t)) return true;
+  return COAST_TOWNS.some(n => new RegExp('(^|[^a-z])' + n.replace(/[.]/g, '\\.') + '([^a-z]|$)').test(t));
+}
 const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
 
 const clean = s => String(s || '').replace(/[®™]/g, '').replace(/\s+/g, ' ').trim();
@@ -212,19 +233,16 @@ function areaRows(opt, ctx) {
       const pw = sh.pw[narrow ? 'narrow' : 'wide'];
       if (!memSays) mem.push({ label: 'Seam Fastening', value: `${fw} wide field sheets, seams fastened with ${fz} at ${spacing}" o.c.${row[3] ? ` (12" o.c. allowed with ${xtra}).` : ''} Perimeter half sheets fastened the same way (${src}).` });
       const d = ctx.dist || '';
-      let cnt, alt = '', psp = spacing;
+      // distance chosen: 4 miles or less = Carlisle's coastal column, never fewer than 3
+      let cnt, psp = spacing;
       if (d === 'near') { cnt = Math.max(near, 3); psp = row[4] || spacing; }
-      else if (d === 'far') cnt = far;
-      else {
-        cnt = far;
-        const nr = Math.max(near, 3), nsp = row[4] && row[4] !== spacing ? ` at ${row[4]}" o.c.` : '';
-        alt = ` Use ${nr}${nsp} if the building is 4 miles or less from a coastline or large body of water.`;
-      }
+      else cnt = far;
       if (!(stated && stated >= cnt)) {
-        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide), seams fastened ${psp}" o.c. with ${fz}, along every roof edge, parapet, expansion joint and penthouse wall.${alt}${stated ? ` The spec shows ${stated}.` : ''}${fb ? ' 9" Pressure-Sensitive RUSS beneath the field sheets at 12" o.c. may be used for perimeter securement.' : fam !== 'EPDM' ? ` 10" Pressure-Sensitive RUSS down the center of the field sheet may be used to form the half sheets.` : ' 9" Pressure-Sensitive RUSS beneath the field sheets may be used in place of perimeter sheets.'}` });
+        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide), seams fastened ${psp}" o.c. with ${fz}, along every roof edge, parapet, expansion joint and penthouse wall.${stated ? ` The spec shows ${stated}.` : ''}` });
       }
     }
-    mem.push({ label: 'Coastal Note', value: COAST_NOTE });
+    // distance not chosen and the town has shoreline nearby: note the 3-half-sheet minimum
+    if (!ctx.dist && coastalTown(ctx.location)) mem.push({ label: 'Coastal Note', value: COAST_NOTE });
   }
 
   /* ---- insulation and cover boards ---- */
@@ -305,7 +323,7 @@ function areaRows(opt, ctx) {
 /* add (or rebuild) the fastening rows on every roof area of a spec-made assembly */
 function addFastening(L, opts) {
   const o = opts || {};
-  const ctx = { years: o.years || (L.warranty && L.warranty.years) || '', mph: o.mph || (L.warranty && L.warranty.mph) || '', dist: o.dist || '', att: o.att || '', text: L.text || L.raw || '', height: o.height || 0 };
+  const ctx = { years: o.years || (L.warranty && L.warranty.years) || '', mph: o.mph || (L.warranty && L.warranty.mph) || '', dist: o.dist || '', att: o.att || '', location: o.location != null ? o.location : (L.location || ''), text: L.text || L.raw || '', height: o.height || 0 };
   const notes = [];
   for (const op of L.options) {
     // rows added before are rebuilt; rows the user changed are kept in their place
@@ -333,5 +351,5 @@ function addFastening(L, opts) {
   return [...new Set(notes)];
 }
 
-root.ASMF = { addFastening, areaRows, boardOf, inches, statedHalfSheets, statesSeamSpacing, COAST_NOTE };
+root.ASMF = { addFastening, areaRows, boardOf, inches, statedHalfSheets, statesSeamSpacing, coastalTown, COAST_NOTE };
 })(typeof self !== 'undefined' ? self : this);

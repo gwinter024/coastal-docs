@@ -194,13 +194,14 @@ function fasten() {
     const v = `Approximately ${ht}' tall.`, f = op.fields.find(f => /height/i.test(f.label));
     if (f) f.value = v; else op.fields.unshift({ label: 'Building Height', value: v });
   }
-  ASMF.addFastening(S.letter, { height: ht > 0 ? ht : 0, years: $('a-yrs').value.trim(), mph: $('a-mph').value.trim(), dist: $('a-dist').value, att: $('a-att').value });
+  ASMF.addFastening(S.letter, { location: $('a-loc').value, height: ht > 0 ? ht : 0, years: $('a-yrs').value.trim(), mph: $('a-mph').value.trim(), dist: $('a-dist').value, att: $('a-att').value });
   $('a-fast').hidden = !S.letter.options.some(o => o.fields.some(f => f.auto));
   renderOpts();
 }
 ['a-yrs', 'a-mph'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(fasten, 500); }));
 $('a-dist').addEventListener('change', fasten);
 $('a-att').addEventListener('change', fasten);
+$('a-loc').addEventListener('change', () => { if (S.letter && S.fromSpec) fasten(); });
 $('a-ht').addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(fasten, 500); });
 // rebuild the added rows after a membrane, insulation, deck or height row is changed (on leaving the box)
 $('a-opts').addEventListener('change', e => { const t = e.target.closest('textarea[data-o]'); if (!t) return; const f = S.letter.options[+t.dataset.o].fields[+t.dataset.f]; if (f && !f.auto) fasten(); });
