@@ -104,7 +104,7 @@ async function readLetter(file) {
     $('a-proj').value = L.project; $('a-loc').value = L.location; $('a-date').value = L.date;
     $('s-title').value = L.project; $('b-date').value = today(); $('b-con').value = guessContractor(L);
     $('outs').innerHTML = ''; $('gmsg').textContent = '';
-    $('a-dist').value = ''; $('a-attn-l').hidden = !fromSpec; $('a-attn').value = (L.attn || []).join('\n') || localStorage.getItem('cd_asm_attn') || '';
+    $('a-dist').value = ''; $('a-att').value = ''; $('a-attn-l').hidden = !fromSpec; $('a-attn').value = (L.attn || []).join('\n') || localStorage.getItem('cd_asm_attn') || '';
     if (fromSpec && !L.date) { L.date = longDate(); $('a-date').value = L.date; }
     renderOpts(); refresh(true); fasten(); runCheck();
     $('rev').hidden = false;
@@ -185,14 +185,17 @@ $('a-opts').addEventListener('input', e => {
 let ft;
 function fasten() {
   const on = !!(S.letter && S.fromSpec && self.ASMF);
-  $('a-dist-l').hidden = !on; $('a-fast').hidden = true;
+  $('a-dist-l').hidden = !on; $('a-att-l').hidden = !on; $('a-fast').hidden = true;
   if (!on) return;
-  ASMF.addFastening(S.letter, { years: $('a-yrs').value.trim(), mph: $('a-mph').value.trim(), dist: $('a-dist').value });
+  ASMF.addFastening(S.letter, { years: $('a-yrs').value.trim(), mph: $('a-mph').value.trim(), dist: $('a-dist').value, att: $('a-att').value });
   $('a-fast').hidden = !S.letter.options.some(o => o.fields.some(f => f.auto));
   renderOpts();
 }
 ['a-yrs', 'a-mph'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(fasten, 500); }));
 $('a-dist').addEventListener('change', fasten);
+$('a-att').addEventListener('change', fasten);
+// rebuild the added rows after a membrane, insulation, deck or height row is changed (on leaving the box)
+$('a-opts').addEventListener('change', e => { const t = e.target.closest('textarea[data-o]'); if (!t) return; const f = S.letter.options[+t.dataset.o].fields[+t.dataset.f]; if (f && !f.auto) fasten(); });
 $('a-attn').addEventListener('input', () => localStorage.setItem('cd_asm_attn', $('a-attn').value));
 function longDate() { return new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); }
 

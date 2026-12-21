@@ -170,13 +170,17 @@ function areaRows(opt, ctx) {
   if (ht > 100) notes.push('Building over 100 ft tall: Carlisle must review the attachment before bidding.');
 
   /* ---- mechanically fastened membrane ---- */
-  const isMF = mm.att === 'mf' && !mm.metal;
+  const isMF = (ctx.att ? ctx.att === 'mf' : mm.att === 'mf') && !mm.metal;
   if (isMF && dk !== 'retro') {
     const sh = SHEETS[fam] || SHEETS.TPO;
     const dkOk = !dk || dk === 'steel' || dk === 'wood' || dk === 'conc';
     const plate = fam === 'EPDM' ? 'Polymer Seam Plates' : 'Piranha Plates', fx = fam === 'EPDM' ? 'HP' : 'HP-X';
     const fastener = dk === 'conc' ? `Carlisle HD 14-10 or CD-10 Fasteners and ${plate}`
       : dk ? `Carlisle ${fx} Fasteners and ${plate}` : `Carlisle ${fx} Fasteners and ${plate} (HD 14-10 or CD-10 Fasteners into structural concrete)`;
+    // the fastener and plate the spec names, if it names one
+    const sm = /\b(HP-XTRA|HP-X|HP|HD 14-10|CD-10|Purlin)\s+(?:Fasteners?|Screws?)\s+(?:and|with)\s+(?:(?:\d+(?:-\d\/\d)?\s*(?:"|”|inch)\s*)?(?:HP\s+)?(?:Piranha(?:\s+XTRA)?|Polymer Seam|Seam Fastening|Seam|RhinoBond|Induction)\s+Plates?)/i.exec(clean(memF.value + ' ' + (ctx.text || '')));
+    const named = sm ? 'Carlisle ' + clean(sm[0]).replace(/\bfastener\b/i, 'Fasteners').replace(/\bplate\b/i, 'Plates') : '';
+    const fz = named || fastener;
     const xtra = fam === 'EPDM' ? 'HP-XTRA Fasteners and 2-3/8" Polymer Seam Plates' : 'HP-XTRA Fasteners and Piranha XTRA Plates';
     const src = `Carlisle ${sh.tbl}: ${windTxt}, building ${htTxt}${thirty ? ', 25/30-year' : ''}`;
     const memSays = statesSeamSpacing(memF.value, ctx.text);
@@ -185,7 +189,7 @@ function areaRows(opt, ctx) {
       mem.push({ label: 'Seam Fastening', value: `Seam fastener spacing and number of perimeter half sheets for ${dk === 'osb' ? 'an OSB' : 'a lightweight concrete, gypsum or Tectum'} deck are set by Carlisle ${dk === 'osb' ? 'Table X' : 'Table XI'} for the deck thickness (maximum 20-year warranty). Confirm with Carlisle before bidding.` });
     } else if (mfIdx(ctx.mph) >= 5) {
       const [s60, s100] = MF_ALL[mfIdx(ctx.mph) - 5];
-      if (!memSays) mem.push({ label: 'Seam Fastening', value: `All membrane sheets ${sh.all} wide (half sheets) across the entire roof, seams fastened with ${fastener} at ${hi ? s100 : s60}" o.c. (${src}).` });
+      if (!memSays) mem.push({ label: 'Seam Fastening', value: `All membrane sheets ${sh.all} wide (half sheets) across the entire roof, seams fastened with ${fz} at ${hi ? s100 : s60}" o.c. (${src}).` });
     } else {
       const mv = clean(memF.value);
       const wantNarrow = /(?:^|[^\d.])8\s*(?:'|’|ft|feet|foot)|81\s*(?:"|”|inch)/i.test(mv) && !/(?:^|[^\d.])1[02]\s*(?:'|’|ft|feet|foot)/i.test(mv);
@@ -197,7 +201,7 @@ function areaRows(opt, ctx) {
       const spacing = row[2];
       const fw = narrow ? sh.narrow : wide12 ? "12'" : sh.wide;
       const pw = sh.pw[narrow ? 'narrow' : 'wide'];
-      if (!memSays) mem.push({ label: 'Seam Fastening', value: `${fw} wide field sheets, seams fastened with ${fastener} at ${spacing}" o.c.${row[3] ? ` (12" o.c. allowed with ${xtra}).` : ''} Perimeter half sheets fastened the same way (${src}).` });
+      if (!memSays) mem.push({ label: 'Seam Fastening', value: `${fw} wide field sheets, seams fastened with ${fz} at ${spacing}" o.c.${row[3] ? ` (12" o.c. allowed with ${xtra}).` : ''} Perimeter half sheets fastened the same way (${src}).` });
       const d = ctx.dist || '';
       let cnt, alt = '', psp = spacing;
       if (d === 'near') { cnt = Math.max(near, 3); psp = row[4] || spacing; }
@@ -208,14 +212,14 @@ function areaRows(opt, ctx) {
         alt = ` Use ${nr}${nsp} if the building is 4 miles or less from a coastline or large body of water.`;
       }
       if (!(stated && stated >= cnt)) {
-        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide) along every roof edge, parapet, expansion joint and penthouse wall, at ${psp}" o.c.${alt}${stated ? ` The spec shows ${stated}.` : ''}${fam !== 'EPDM' ? ` 10" Pressure-Sensitive RUSS down the center of the field sheet may be used to form the half sheets.` : ' 9" Pressure-Sensitive RUSS beneath the field sheets may be used in place of perimeter sheets.'}` });
+        mem.push({ label: 'Perimeter Half Sheets', value: `${cnt} perimeter half sheet${cnt > 1 ? 's' : ''} (${pw} wide), seams fastened ${psp}" o.c. with ${fz}, along every roof edge, parapet, expansion joint and penthouse wall.${alt}${stated ? ` The spec shows ${stated}.` : ''}${fam !== 'EPDM' ? ` 10" Pressure-Sensitive RUSS down the center of the field sheet may be used to form the half sheets.` : ' 9" Pressure-Sensitive RUSS beneath the field sheets may be used in place of perimeter sheets.'}` });
       }
     }
     mem.push({ label: 'Coastal Note', value: COAST_NOTE });
   }
 
   /* ---- insulation and cover boards ---- */
-  if (mm.att === 'bal') return { mem, layer, notes };
+  if ((ctx.att || mm.att) === 'bal') return { mem, layer, notes };
   const lays = F.map((f, i) => ({ f, i })).filter(x => !x.f.auto && /insulation|cover ?board|thermal barrier|recover|roof board|underlayment|substrate/i.test(x.f.label) && !/vapor/i.test(x.f.label));
   if (!lays.length) return { mem, layer, notes };
   const recover = /\brecover\b|re-cover|over (?:the )?existing (?:roof|membrane|bur|built-up)/i.test(ctx.text || '') && !/tear[- ]?off|remove (?:all )?existing/i.test(ctx.text || '');
@@ -292,7 +296,7 @@ function areaRows(opt, ctx) {
 /* add (or rebuild) the fastening rows on every roof area of a spec-made assembly */
 function addFastening(L, opts) {
   const o = opts || {};
-  const ctx = { years: o.years || (L.warranty && L.warranty.years) || '', mph: o.mph || (L.warranty && L.warranty.mph) || '', dist: o.dist || '', text: L.text || L.raw || '', height: o.height || 0 };
+  const ctx = { years: o.years || (L.warranty && L.warranty.years) || '', mph: o.mph || (L.warranty && L.warranty.mph) || '', dist: o.dist || '', att: o.att || '', text: L.text || L.raw || '', height: o.height || 0 };
   const notes = [];
   for (const op of L.options) {
     // rows added before are rebuilt; rows the user changed are kept in their place

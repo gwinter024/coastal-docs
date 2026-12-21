@@ -336,6 +336,14 @@ function specToLetter(lines, fileName) {
     else if (/mechanical/i.test(placement) || mm.att === 'mf') how = secure ? 'mechanically fastened ' + secure.replace(/^Secure the membrane\s*/i, '').replace(/,?\s*centered over[\s\S]*$/i, '') : 'mechanically fastened';
     else if (mm.fleece) { const sp = (/(\d+)\s*(?:["”″]|-?inch(?:es)?)?\s*(?:o\.?c|on[- ]center)[^.]{0,20}bead/i.exec(text) || [])[1]; how = 'adhered with Flexible FAST Adhesive' + (sp ? ` at ${sp}" on center bead spacing` : ''); }
     else if (/adhered/i.test(placement)) how = 'fully adhered with bonding adhesive';
+    if (!how) {
+      // no attachment sentence near the membrane: weigh what the rest of the spec talks about
+      const cnt = re => (text.match(re) || []).length;
+      const mfHits = cnt(/mechanically[- ](?:fastened|attached)|seam fastening plates?|seam plates?|piranha|HP-X\b|perimeter (?:half )?sheets?|half[- ]sheets?|\bRUSS\b|induction weld/gi);
+      const adHits = cnt(/fully[- ]adhered|bonding adhesive|adhered (?:roofing )?system|membrane adhesive|Flexible FAST|Aqua Base|Cav-?Grip/gi);
+      if (mfHits >= 2 && mfHits > adHits) how = 'mechanically fastened';
+      else if (adHits >= 2 && adHits > mfHits) how = 'fully adhered';
+    }
     memVal = nm + (how ? ' ' + how : '');
     if (!mil) notes.push('Membrane thickness not found in the spec.');
   }
